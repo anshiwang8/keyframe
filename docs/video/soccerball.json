@@ -1,0 +1,24 @@
+{
+ "panels": [
+  "heavy label='Big model every frame (YOLO11x-seg)'",
+  "tiny label='Small model every frame (YOLO11n-seg)'",
+  "warp_chained n=8 flow=medium label='Keyframe + flow (big every 8th, DIS warp)'"
+ ],
+ "clips": [
+  {
+   "seq": "soccerball",
+   "Big model every frame (YOLO11x-seg)": {
+    "mean_iou": 0.828,
+    "ms_per_frame": 476.3
+   },
+   "Small model every frame (YOLO11n-seg)": {
+    "mean_iou": 0.558,
+    "ms_per_frame": 34.5
+   },
+   "Keyframe + flow (big every 8th, DIS warp)": {
+    "mean_iou": 0.676,
+    "ms_per_frame": 93.0
+   }
+  }
+ ]
+}
