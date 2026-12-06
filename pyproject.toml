@@ -14,6 +14,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+# heavy model via ONNX Runtime; on Windows swap onnxruntime for onnxruntime-directml (iGPU)
+# or use the Ryzen AI Software env (NPU), see README
+accel = ["onnx>=1.16", "onnxruntime>=1.18", "psutil>=5.9"]
 
 [tool.setuptools]
 packages = ["keyframe_lab"]
