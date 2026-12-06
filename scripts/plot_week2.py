@@ -32,6 +32,7 @@ for ax, col, lab in ((axes[0], "mean_iou_davis", "IoU vs DAVIS hand labels"),
             q = df[(df.strategy == s) & (df.flow == f)].sort_values("ms_per_frame")
             if s != "hold_last":
                 q = pd.concat([df[(df.strategy == "hold_last") & (df.N == 1)], q])  # N=1 is heavy for every family
+                q = q.sort_values("ms_per_frame")
             ls = "-" if f in ("", main_flow) else "--"
             ax.plot(q.ms_per_frame, q[col], ls=ls, marker="o", ms=3, color=c,
                     label=name + (f" (DIS {f})" if f else ""))

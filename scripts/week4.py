@@ -10,6 +10,7 @@ clip is in both.
 """
 import argparse
 import json
+import time
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -156,17 +157,22 @@ def cmd_train(a):
     for ep in range(a.epochs):
         rng.shuffle(tr_idx)
         tot = 0
+        t_ep = time.time()
         for i in range(0, len(tr_idx), a.batch):
             idx = tr_idx[i : i + a.batch]
+            if i == a.batch * 10:
+                print(f"  ~{(time.time() - t_ep) / 10 * len(tr_idx) / a.batch / 60:.1f} min/epoch", flush=True)
             l, *_ = loss_on(idx)
             opt.zero_grad()
             l.backward()
             opt.step()
             tot += l.item() * len(idx)
         v, v0 = val_iou()
-        print(f"epoch {ep}: train bce {tot / len(tr_idx):.4f} | held-out pooled IoU {v:.4f} (warped input {v0:.4f})")
+        print(f"epoch {ep}: train bce {tot / len(tr_idx):.4f} | held-out pooled IoU {v:.4f} (warped input {v0:.4f})",
+              flush=True)
         if v > best:
             best, best_state = v, {k: t.clone() for k, t in net.state_dict().items()}
+            Refiner(net, a.size).save("runs/refiner/refiner.pt")  # checkpoint the best so far
     net.load_state_dict(best_state)
     r = Refiner(net, a.size)
     r.save("runs/refiner/refiner.pt")
