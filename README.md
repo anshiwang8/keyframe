@@ -544,5 +544,3 @@ bandwidth and the power budget, and both sets of numbers are wrong.
 - DIS optical flow, Kroeger et al., ECCV 2016 (OpenCV implementation).
 - Forward-backward consistency check, Sundaram et al., ECCV 2010.
 - DAVIS 2017, Pont-Tuset et al., 2017. YOLO11-seg, Ultralytics.
-- Related, different domain: [lag-lab](https://github.com/matthewhamilton3141/lag-lab) pairs a
-  fast and a slow tracker for robots. No shared code.
