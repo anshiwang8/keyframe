@@ -16,10 +16,11 @@ p.add_argument("--out", default="runs/davis")
 p.add_argument("--seqs", nargs="+", required=True)
 p.add_argument("--device", default="cpu")
 p.add_argument("--threads", type=int, default=4)
+p.add_argument("--target", default="person", help="person, ball, ... (see models.TARGETS)")
 a = p.parse_args()
 jpeg = Path(a.davis_root) / "JPEGImages" / "480p"
 for m in a.models:
-    seg = OrtSegmenter(m, a.device, threads=a.threads)
+    seg = OrtSegmenter(m, a.device, target=a.target, threads=a.threads)
     for s in a.seqs:
         if not cache_path(Path(a.out) / s, seg.name).exists():
             build_cache(seg, str(jpeg / s), Path(a.out) / s, log_every=0)

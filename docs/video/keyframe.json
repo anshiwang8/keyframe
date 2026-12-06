@@ -1,8 +1,8 @@
 {
  "panels": [
-  "heavy label='Big model every frame (YOLO11x-seg)'",
-  "tiny label='Small model every frame (YOLO11n-seg)'",
-  "warp_chained n=8 flow=medium label='Keyframe + flow (big every 8th, DIS warp)'"
+  "heavy label='Big model every frame (YOLO11x-seg)' short='Big model'",
+  "tiny label='Small model every frame (YOLO11n-seg)' short='Small model'",
+  "keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True cache=yolo11m-seg_384x640_int8@cpu key_ms=144.8 cheap_ms=1.58 label='Keyframe: m INT8 every 3rd + ROI flow' short='Keyframe'"
  ],
  "clips": [
   {
@@ -23,15 +23,14 @@
     },
     "max_frame_ms": 34.5
    },
-   "Keyframe + flow (big every 8th, DIS warp)": {
-    "mean_iou": 0.687,
-    "ms_per_frame": 95.2,
+   "Keyframe: m INT8 every 3rd + ROI flow": {
+    "mean_iou": 0.809,
+    "ms_per_frame": 50.3,
     "ms_per_frame_by_call": {
-     "big": 61.9,
-     "flow": 32.2,
-     "warp": 1.1
+     "keyframe": 49.2,
+     "flow+warp": 1.0
     },
-    "max_frame_ms": 476.3
+    "max_frame_ms": 144.8
    }
   },
   {
@@ -52,15 +51,14 @@
     },
     "max_frame_ms": 34.5
    },
-   "Keyframe + flow (big every 8th, DIS warp)": {
-    "mean_iou": 0.735,
-    "ms_per_frame": 94.6,
+   "Keyframe: m INT8 every 3rd + ROI flow": {
+    "mean_iou": 0.778,
+    "ms_per_frame": 50.7,
     "ms_per_frame_by_call": {
-     "big": 61.2,
-     "flow": 32.2,
-     "warp": 1.1
+     "keyframe": 49.6,
+     "flow+warp": 1.0
     },
-    "max_frame_ms": 476.3
+    "max_frame_ms": 144.8
    }
   },
   {
@@ -81,15 +79,14 @@
     },
     "max_frame_ms": 34.5
    },
-   "Keyframe + flow (big every 8th, DIS warp)": {
-    "mean_iou": 0.72,
-    "ms_per_frame": 96.0,
+   "Keyframe: m INT8 every 3rd + ROI flow": {
+    "mean_iou": 0.777,
+    "ms_per_frame": 50.4,
     "ms_per_frame_by_call": {
-     "big": 62.8,
-     "flow": 32.1,
-     "warp": 1.1
+     "keyframe": 49.3,
+     "flow+warp": 1.0
     },
-    "max_frame_ms": 476.3
+    "max_frame_ms": 144.8
    }
   }
  ]
