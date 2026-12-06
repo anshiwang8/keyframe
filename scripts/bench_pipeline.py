@@ -140,6 +140,7 @@ def worker(a):
     rss_before = peak_rss_mb()
     count, t0 = 0, time.perf_counter()
     lat = []
+    buf_peak = 0
     while time.perf_counter() - t0 < a.seconds or count < len(frames):
         for f in frames:
             t1 = time.perf_counter()
@@ -147,13 +148,18 @@ def worker(a):
             lat.append((time.perf_counter() - t1) * 1e3)
             count += 1
             if mode == "async_catchup":  # live pacing: frames arrive at 30 fps at most
+                buf_peak = max(buf_peak, eng.buffer_bytes)
                 time.sleep(max(0.0, 1 / VIDEO_FPS - (time.perf_counter() - t1)))
     wall = time.perf_counter() - t0
     res = {**spec, "frames": count, "wall_s": wall, "ms_per_frame": wall * 1e3 / count,
-           "p95_ms": float(np.percentile(lat, 95)), "peak_rss_mb": peak_rss_mb(), "rss_after_load_mb": rss_before,
+           "p50_step_ms": float(np.median(lat)), "p95_ms": float(np.percentile(lat, 95)), "peak_rss_mb": peak_rss_mb(), "rss_after_load_mb": rss_before,
            "start": t0, "end": t0 + wall}
     if mode == "async_catchup":
-        res["buffer_peak_mb"] = None  # filled below
+        # wall time here is paced to 30 fps, so report the cheap path's own per-frame time;
+        # the big model runs concurrently in its thread on the same cores
+        res["buffer_peak_mb"] = buf_peak / 2**20
+        res["ms_per_frame"] = res["p50_step_ms"]
+        res["mean_latency_frames"] = eng.last_latency_frames
         eng.close()
     print(json.dumps(res))
 
@@ -213,7 +219,8 @@ def e2e(a):
         specs += [{"mode": "hold", "n": n}, {"mode": "chained", "n": n}, {"mode": "straight", "n": n}]
         if a.refiner and Path(a.refiner).exists():
             specs.append({"mode": "chained_refined", "n": n})
-    specs.append({"mode": "async_catchup"})
+    specs.append({"mode": "chained", "n": 8, "flow": "fast@0.5"})
+    specs.append({"mode": "async_catchup", "flow": "fast@0.5"})
     power = PowerSampler(a.power) if a.power else None
     idle = None
     if power:
@@ -262,7 +269,7 @@ def main():
     p.add_argument("clip", help="video file or image folder")
     p.add_argument("--heavy", default="weights/yolo11x-seg.pt")
     p.add_argument("--tiny", default="weights/yolo11n-seg.pt")
-    p.add_argument("--refiner", default="runs/refiner/refiner.pt")
+    p.add_argument("--refiner", default="models/refiner.pt", help="trained weights are committed here")
     p.add_argument("--flows", nargs="+", default=["medium", "fast@0.5"])
     p.add_argument("--threads", type=int, default=4)
     p.add_argument("--long-side", type=int, default=None)

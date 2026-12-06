@@ -1,0 +1,17 @@
+{
+  "machine": "x86_64 / Linux",
+  "threads": 4,
+  "frame_hw": [
+    480,
+    854
+  ],
+  "clip": "data/DAVIS/JPEGImages/480p/dance-twirl",
+  "heavy_ms": 476.31841750035164,
+  "tiny_ms": 34.534582000560476,
+  "flow_ms": {
+    "medium": 36.97538550113677,
+    "fast@0.5": 2.7760335005950765
+  },
+  "warp_ms": 1.308113999584748,
+  "refine_ms": 14.669043999674614
+}

@@ -74,12 +74,18 @@ def main():
                    help="drop sequences where this much of the heavy person mask is people DAVIS didn't label")
     p.add_argument("--bench", help="bench.json from bench_latency.py; otherwise medians from the caches")
     p.add_argument("--workers", type=int, default=2)
+    p.add_argument("--reaggregate", action="store_true", help="reuse raw_results.pkl from the last run")
     p.add_argument("--memo", type=int, default=300, help="flows kept in memory per sequence")
     a = p.parse_args()
 
     seqs = a.seqs or [s for s in sequences(a.davis_root) if (Path(a.run_root) / s / f"{HEAVY}.npz").exists()]
-    with Pool(a.workers) as pool:
-        results = pool.map(run_seq, [(s, a) for s in seqs], chunksize=1)
+    raw = Path(a.run_root) / "raw_results.pkl"
+    if a.reaggregate:
+        results = pd.read_pickle(raw)
+    else:
+        with Pool(a.workers) as pool:
+            results = pool.map(run_seq, [(s, a) for s in seqs], chunksize=1)
+        pd.to_pickle(results, raw)
 
     out = Path(a.run_root)
     seq_df = pd.DataFrame([r[0] for r in results])
@@ -94,10 +100,11 @@ def main():
             flow_ms[k] += v
     if a.bench:
         b = json.loads(Path(a.bench).read_text())
-        cost = {"heavy": b["heavy_ms"], "tiny": b["tiny_ms"], **{f"flow:{k}": b["flow_ms"][k] for k in a.flows}}
+        cost = {"heavy": b["heavy_ms"], "tiny": b["tiny_ms"], "warp": b["warp_ms"],
+                **{f"flow:{k}": b["flow_ms"][k] for k in a.flows}}
     else:
         k = seq_df[seq_df.kept]
-        cost = {"heavy": float(k.heavy_ms_cache.median()), "tiny": float(k.tiny_ms_cache.median()),
+        cost = {"heavy": float(k.heavy_ms_cache.median()), "tiny": float(k.tiny_ms_cache.median()), "warp": 0.0,
                 **{f"flow:{k}": float(np.median(v)) for k, v in flow_ms.items()}}
     (out / "cost_model.json").write_text(json.dumps(cost, indent=2))
     print("cost model (ms/call):", cost)
@@ -105,6 +112,7 @@ def main():
     per_seq = pd.DataFrame([r for _, rows, _, _ in results for r in rows])
     per_seq = per_seq[per_seq.seq.isin(kept)]
     per_seq["compute_ms"] = (per_seq.heavy_calls * cost["heavy"] + per_seq.tiny_calls * cost["tiny"]
+                             + per_seq.warp_calls * cost["warp"]
                              + per_seq.apply(lambda r: r.flow_calls * cost.get(f"flow:{r.flow}", 0), axis=1))
     per_seq.drop(columns=["compute_ms_per_s"]).to_csv(out / "per_seq.csv", index=False)
     pf = pd.concat([r[2] for r in results if r[2] is not None])
@@ -116,8 +124,11 @@ def main():
     pf["N"] = pf["N"].fillna(-1)
     seconds = (seq_df[seq_df.kept].frames / seq_df[seq_df.kept].fps).sum()
     g = per_seq.groupby(keys)
-    summ = g[["heavy_calls", "tiny_calls", "flow_calls", "compute_ms"]].sum()
+    summ = g[["heavy_calls", "tiny_calls", "flow_calls", "warp_calls", "compute_ms"]].sum()
     summ["compute_ms_per_s"] = summ.compute_ms / seconds
+    fps = seq_df[seq_df.kept].fps.iloc[0]
+    summ["ms_per_frame"] = summ.compute_ms / (seconds * fps)
+    summ["speedup_vs_heavy"] = cost["heavy"] / summ.ms_per_frame
     summ["seq_mean_iou_davis"] = g.mean_iou_nonempty_davis.mean()  # every clip counts equally
     fg = pf.groupby(keys)
     summ["mean_iou"] = fg.iou.mean()
