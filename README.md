@@ -1,72 +1,65 @@
 # Keyframe
 
-Run a slow, accurate person-segmentation model (YOLO11x-seg) only on keyframes, move its mask
-along with optical flow (OpenCV DIS) in between, and measure exactly when that beats the
-alternatives. Same idea as frame generation in DLSS: an expensive render every few frames and
-cheap motion-based frames in between. Here everything runs on a CPU.
+Run an accurate person-segmentation model only on keyframes, move its mask along with optical
+flow (OpenCV DIS) in between, and measure exactly when that beats the alternatives. Same idea
+as frame generation in DLSS: an expensive render every few frames and cheap motion-based
+frames in between. Everything here runs on a CPU.
 
-Status: weeks 1 to 5 done (week 5: [Making it leaner](#making-it-leaner-week-5)). All numbers below were measured on a 4-core cloud x86 CPU (no GPU),
-torch threads = 4, 854x480 DAVIS frames, imgsz 640. Nothing is estimated. The target laptop
-(Ryzen AI 7 350) hasn't been benchmarked yet. See [Run it on the laptop](#run-it-on-the-laptop).
+Status: weeks 1 to 5 done. All numbers were measured on a 4-core cloud x86 CPU (no GPU),
+854x480 DAVIS frames. Nothing is estimated. The target laptop (Ryzen AI 7 350) hasn't been
+benchmarked yet. See [Run it on the laptop](#run-it-on-the-laptop).
 
 ## Results in one screen
 
-![Masks moving, with per-frame IoU](docs/video/keyframe.gif)
+![Masks moving, with per-frame IoU and compute](docs/video/keyframe.gif)
 
-DAVIS `parkour` at half speed. Left to right: the big model on every frame, the small model on
-every frame, week 2's keyframe setup (big model every 8th frame, DIS medium warp in between),
-and the week 5 best: YOLO11m-seg INT8 on every 3rd frame, with DIS ultrafast run only inside
-the mask's grown box (see [Making it leaner](#making-it-leaner-week-5)). The white outline is
-the DAVIS hand label. The graphs fill in as the clip plays, one line per panel:
+DAVIS `parkour` at half speed. Left to right: the big model (YOLO11x-seg) on every frame, the
+small model (YOLO11n-seg) on every frame, and keyframe: YOLO11m-seg INT8 on every 3rd frame,
+with DIS ultrafast flow run only inside the mask's grown box in between. The white outline is
+the DAVIS hand label. The graphs fill in as the clip plays:
 
-- **Accuracy** (top): IoU per frame. Week 2's line is a deep sawtooth: it snaps back at each
-  keyframe, then drifts for 7 frames. The new best refreshes every 3rd frame, so its dips are
-  short and shallow. On parkour it averages 0.81 vs week 2's 0.69 (big model 0.87).
-- **Compute per frame** (bottom left, log scale): flat 476 ms for the big model and 35 ms for
-  the small one. Week 2 spikes to 476 ms every 8th frame and costs 38 ms in between (flow 37 +
-  warp 1.3), more than the small model. The new best spikes to only 145 ms (m INT8) and costs
-  1.6 ms in between.
-- **Total compute so far** (bottom right): over this 100-frame clip, 47.6 s for the big model,
-  9.5 s for week 2, 5.0 s for the new best, 3.5 s for the small model.
+- **Accuracy** (top): IoU per frame. Keyframe stays within a few points of the big model and
+  dips briefly between keyframes. On parkour: big model 0.87, keyframe 0.81.
+- **Compute per frame** (bottom left, log scale): flat 476 ms for the big model, flat 35 ms for
+  the small one. Keyframe spikes to 145 ms every 3rd frame and costs 1.6 ms in between.
+- **Total compute so far** (bottom right): over the 100-frame clip, 47.6 s for the big model,
+  5.0 s for keyframe, 3.5 s for the small model.
 
-Compute is the cost model used throughout this README (calls x median ms per call on the
-4-core CPU: `docs/bench/bench.json`, and for the new best its measured keyframe and cheap-path
-medians from `docs/lean/summary.csv`), not wall-clock time of the render. Memory isn't
-graphed because it barely moves per strategy; see [Efficiency](#efficiency-measured-no-estimates).
-Full video with `tennis` and `stroller` too: [`docs/video/keyframe.mp4`](docs/video/keyframe.mp4).
-Rendered from cached masks by `scripts/render_video.py`, which takes any strategy config (see
-[Render the video](#render-the-video)).
+Full video with `tennis` and `stroller`: [`docs/video/keyframe.mp4`](docs/video/keyframe.mp4).
+Rendered from cached masks by `scripts/render_video.py` (see [Render the video](#render-the-video)).
+The video bills the big and small models from `docs/bench/bench.json` (476 and 34.5 ms), so its
+ratios differ a little from the table below, which uses week 5's own timings.
 
-On 36 DAVIS 2017 clips with people, scored against DAVIS's hand-drawn masks:
+On all 36 DAVIS 2017 clips with people, scored against DAVIS's hand-drawn masks:
 
-- **The small model wins on this CPU.** YOLO11n-seg every frame gets 0.754 IoU at 34.5 ms/frame.
-  No keyframe + flow setting matches it at equal or lower compute. Chained warping with
-  keyframes every 4 frames gets 0.770, but costs 149 ms/frame (4.3x more).
-- **Warping clearly beats repeating the last mask.** At N=8 keyframe spacing, chained DIS warp
-  gets 0.714 vs hold-last's 0.530. Its 10th-percentile frames reach 0.52 instead of 0.18.
-- **Chained beats straight.** Warping frame-to-frame is better than one big jump from the
-  keyframe at every N > 2 (0.714 vs 0.672 at N=8). The straight version falls apart on its
-  worst frames (p10 0.013 at N=16).
-- **Flow is not cheap on CPU.** DIS "medium" costs 37 ms per frame pair, as much as the small
-  model. DIS "fast" at half resolution costs 2.8 ms but loses 0.05 IoU at N=8.
-- **With a real delay, catching up is worth it.** The big model takes 476 ms, so its result is
-  12 frames late at 24 fps. Showing it as-is gives 0.28 IoU. Warping it forward to the current
-  frame (Li et al., CVPR 2018 style) gives 0.42. Both still lose to the small model.
-- **Week 4: the refiner helps a little, the learned trigger doesn't.** A 118k-parameter U-Net
-  refiner adds +0.025 IoU at N=8 for +46 ms/frame. A learned "when to re-run the big model"
-  trigger is within ±0.03 IoU of fixed every-N at the same number of big-model calls.
-- **Where warping wins: a soccer ball.** On DAVIS `soccerball`, the small model misses the ball
-  in 19 of 48 frames, and chained warping beats it (0.643 vs 0.558).
+| | IoU vs DAVIS | p10 IoU | ms/frame (cost model) | ms/frame (measured) | p95 frame ms | peak memory |
+|---|---|---|---|---|---|---|
+| Big model (YOLO11x-seg) every frame | 0.802 | 0.671 | 516 | 487 | 523 | 1475 MB |
+| **Keyframe: m INT8 every 3rd + DIS ultrafast in ROI** | **0.763** | **0.625** | **50** | **51** | **149** | **335 MB** |
+| Small model (YOLO11n-seg) every frame, reference | 0.754 | 0.599 | 45 | 34 | 41 | 921 MB |
 
-The honest takeaway: on a CPU where the big model is only 14x slower than the small one, and
-on fast-moving DAVIS clips, keyframe + flow doesn't pay for people. It pays when the small
-model is unreliable (small objects, unusual classes) or when the big model's extra accuracy
-matters more than per-frame cost. The laptop's iGPU/NPU changes the cost ratios, so rerun
-the benchmark there before concluding anything about it.
+- **Keyframe gets within 0.04 IoU of the big model at a tenth of the compute and a quarter of
+  the memory.** It also beats the small model on accuracy, with better bad frames (p10 0.625
+  vs 0.599), and uses about a third of its memory because INT8 runs through ONNX Runtime
+  without PyTorch.
+- **The keyframe model is now the whole bill.** The cheap frames cost 1.6 ms. Restricting flow
+  to the mask's box made DIS ultrafast as accurate as full-frame DIS medium at a tenth of the
+  cost. Everything left is the 145 ms keyframe call.
+- **It still doesn't fit 30 fps on its own.** It averages 50 ms, and keyframe frames take about
+  150 ms. A live view needs the async catch-up path (week 3) or the keyframe model running in
+  parallel on the iGPU/NPU. The fastest config under 33 ms is m FP32 at 384 px, N=4: 0.724 IoU
+  at 26 ms.
+- **Where keyframing clearly wins: small, fast objects.** On DAVIS `soccerball` the small
+  model loses the ball in 19 of 48 frames (0.558). Keyframe gets 0.694 (video below in
+  [Week 4](#week-4-refiner-learned-trigger-failure-analysis)).
 
-Week 5 update: with flow restricted to the mask's box and an INT8 YOLO11m-seg as the keyframe
-model, keyframe + flow gets 0.763 IoU at 50 ms/frame and 335 MB, within 0.04 of the big model
-at a tenth of its compute. See [Making it leaner](#making-it-leaner-week-5).
+How it got here, in short: the first version (weeks 2 to 4: YOLO11x-seg every 4th to 8th
+frame, full-frame DIS medium) lost to the small model, because full-frame flow cost as much
+as the small model and the FP32 big model dominated the rest (0.770 IoU at 149 ms/frame for
+N=4). Warping still beat repeating the last mask (0.714 vs 0.530 at N=8), chained beat
+straight warping, catching up late results helped live (0.42 vs 0.28 IoU at 12 frames of
+delay), and neither a learned refiner nor a learned keyframe trigger paid for itself. Week 5
+cut both costs. Details per week below.
 
 ## Making it leaner (week 5)
 
@@ -226,7 +219,7 @@ python scripts/bench_pipeline.py micro data/DAVIS/JPEGImages/480p/dance-twirl   
 python scripts/week4.py eval && python scripts/plot_week4.py
 python scripts/failures.py data/DAVIS
 python scripts/bench_pipeline.py e2e data/DAVIS/JPEGImages/480p/dance-twirl --seconds 15
-python scripts/render_video.py --seq parkour tennis stroller --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif --gif-width 1100 --gif-fps 8
+python scripts/render_video.py --seq parkour tennis stroller --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif --gif-width 1000 --gif-fps 8
 pytest -q
 ```
 
@@ -412,8 +405,8 @@ since the keyframe:
 ![Soccer ball](docs/video/soccerball.gif)
 
 `soccerball` at half speed ([mp4](docs/video/soccerball.mp4)): the small model loses the ball
-for long stretches, while both keyframe setups carry the keyframe model's mask through them
-(week 2 0.676, new best 0.694, small model 0.558).
+for long stretches, while keyframe (m INT8 every 3rd + ROI flow) carries the keyframe
+model's mask through them (0.694 vs 0.558).
 
 | bucket | frames | hold-last | warp chained | warp straight | small model |
 |---|---|---|---|---|---|
@@ -436,15 +429,15 @@ warping beats the small model.
 call-counting Oracle as the evaluation, so the video shows exactly what was scored. No model
 runs; only DIS flow is computed (seconds per clip). Needs the caches from
 `cache_davis.py` for the clips you name, plus `cache_ort.py` with
-`weights/yolo11m-seg_384x640_int8.onnx` for the default new-best panel (`--target ball` for
+`weights/yolo11m-seg_384x640_int8.onnx` for the default keyframe panel (`--target ball` for
 `soccerball`). Output: an H.264 mp4, an optional GIF preview, and a
 `.json` with each panel's mean IoU, ms/frame, ms/frame split by call type, and worst-frame ms per clip.
 
 ```bash
 python scripts/render_video.py --seq parkour tennis stroller \
-    --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif --gif-width 1100 --gif-fps 8
+    --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif --gif-width 1000 --gif-fps 8
 python scripts/render_video.py --davis data/DAVIS_ball --cache-root runs/davis_ball --seq soccerball \
-    --gt all --out docs/video/soccerball.mp4 --gif docs/video/soccerball.gif --gif-width 1100 --gif-fps 8
+    --gt all --out docs/video/soccerball.mp4 --gif docs/video/soccerball.gif --gif-width 1000 --gif-fps 8
 ```
 
 Panels are strategy specs, `NAME [key=value ...] [flow=PRESET[@scale]] [label='...']`, so a
@@ -462,7 +455,7 @@ python scripts/render_video.py --seq parkour \
 Per-panel options: `cache=NAME` takes keyframes from `runs/davis/<seq>/NAME.npz` instead of
 the big model, `key_ms=` bills each keyframe call at that cost, `cheap_ms=` bills each
 non-key frame at a flat measured cost (for strategies timed end to end, like
-`keyframe_lab.lean:LeanChained`), and `short=` sets the legend name. The default fourth panel is
+`keyframe_lab.lean:LeanChained`), and `short=` sets the legend name. The default third panel is
 
 ```
 keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True

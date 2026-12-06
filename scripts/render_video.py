@@ -59,11 +59,10 @@ REGISTRY = {
 DEFAULT_PANELS = [
     "heavy label='Big model every frame (YOLO11x-seg)' short='Big model'",
     "tiny label='Small model every frame (YOLO11n-seg)' short='Small model'",
-    "warp_chained n=8 flow=medium label='Week 2: x every 8th + DIS warp' short='Week 2 keyframe'",
     # week 5 best (docs/lean): YOLO11m-seg INT8 384x640 on every 3rd frame, DIS ultrafast in the
     # mask's grown box. key_ms / cheap_ms are its measured medians (docs/lean/summary.csv).
     "keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True cache=yolo11m-seg_384x640_int8@cpu "
-    "key_ms=144.8 cheap_ms=1.58 label='New best: m INT8 every 3rd + ROI flow' short='New best'",
+    "key_ms=144.8 cheap_ms=1.58 label='Keyframe: m INT8 every 3rd + ROI flow' short='Keyframe'",
 ]
 # Categorical slots 1-4 of the dark palette (validated: scripts in the dataviz guide), BGR
 # for OpenCV. Identity also shows in the legend text and panel titles, never color alone.
@@ -292,7 +291,7 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys):
         texts.append(((x + 10, 27), sub, fonts.small, TEXT2))
         if id(p) in keys:
             sk = p.infos[t].get("since_key")
-            tag = "KEYFRAME: big model ran" if keys[id(p)][t] else \
+            tag = "KEYFRAME: model ran" if keys[id(p)][t] else \
                 "waiting for first big-model result" if sk is None else f"{sk} frame{'s' if sk != 1 else ''} since keyframe"
             tw = int(fonts.small.getlength(tag))
             cv2.rectangle(canvas, (x + 8, head + 8), (x + 16 + tw, head + 26), bgr(SURFACE), -1)
@@ -359,7 +358,7 @@ def main():
     ap.add_argument("--panel", action="append", help="strategy spec, repeatable (default: big / small / keyframe N=8)")
     ap.add_argument("--bench", default="docs/bench/bench.json")
     ap.add_argument("--speed", type=float, default=0.5, help="playback speed vs the clip's 24 fps")
-    ap.add_argument("--panel-width", type=int, default=400)
+    ap.add_argument("--panel-width", type=int, default=480)
     ap.add_argument("--out", default="docs/video/keyframe.mp4")
     ap.add_argument("--gif", help="also write a GIF preview here (README-friendly, no title cards)")
     ap.add_argument("--gif-width", type=int, default=960)
