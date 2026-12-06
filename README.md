@@ -1,116 +1,397 @@
-# Keyframe Lab
+# Keyframe
 
-Run a slow, accurate person-segmentation model only on keyframes, slide its mask along with
-optical flow in between, and measure exactly when that beats the alternatives.
+Run a slow, accurate person-segmentation model (YOLO11x-seg) only on keyframes, move its mask
+along with optical flow (OpenCV DIS) in between, and measure exactly when that beats the
+alternatives. Same idea as frame generation in DLSS: an expensive render every few frames and
+cheap motion-based frames in between. Here everything runs on a CPU.
 
-Status: **week 1** (baselines, pseudo ground truth, IoU + timing harness). CPU only.
+Status: weeks 1 to 4 done. All numbers below were measured on a 4-core cloud x86 CPU (no GPU),
+torch threads = 4, 854x480 DAVIS frames, imgsz 640. Nothing is estimated. The target laptop
+(Ryzen AI 7 350) hasn't been benchmarked yet. See [Run it on the laptop](#run-it-on-the-laptop).
+
+## Results in one screen
+
+On 36 DAVIS 2017 clips with people, scored against DAVIS's hand-drawn masks:
+
+- **The small model wins on this CPU.** YOLO11n-seg every frame gets 0.754 IoU at 34.5 ms/frame.
+  No keyframe + flow setting matches it at equal or lower compute. Chained warping with
+  keyframes every 4 frames gets 0.770, but costs 149 ms/frame (4.3x more).
+- **Warping clearly beats repeating the last mask.** At N=8 keyframe spacing, chained DIS warp
+  gets 0.714 vs hold-last's 0.530. Its 10th-percentile frames reach 0.52 instead of 0.18.
+- **Chained beats straight.** Warping frame-to-frame is better than one big jump from the
+  keyframe at every N > 2 (0.714 vs 0.672 at N=8). The straight version falls apart on its
+  worst frames (p10 0.013 at N=16).
+- **Flow is not cheap on CPU.** DIS "medium" costs 37 ms per frame pair, as much as the small
+  model. DIS "fast" at half resolution costs 2.8 ms but loses 0.05 IoU at N=8.
+- **With a real delay, catching up is worth it.** The big model takes 476 ms, so its result is
+  12 frames late at 24 fps. Showing it as-is gives 0.28 IoU. Warping it forward to the current
+  frame (Li et al., CVPR 2018 style) gives 0.42. Both still lose to the small model.
+- **Week 4: the refiner helps a little, the learned trigger doesn't.** A 118k-parameter U-Net
+  refiner adds +0.025 IoU at N=8 for +46 ms/frame. A learned "when to re-run the big model"
+  trigger is within ±0.03 IoU of fixed every-N at the same number of big-model calls.
+- **Where warping wins: a soccer ball.** On DAVIS `soccerball`, the small model misses the ball
+  in 19 of 48 frames, and chained warping beats it (0.643 vs 0.558).
+
+The honest takeaway: on a CPU where the big model is only 14x slower than the small one, and
+on fast-moving DAVIS clips, keyframe + flow doesn't pay for people. It pays when the small
+model is unreliable (small objects, unusual classes) or when the big model's extra accuracy
+matters more than per-frame cost. The laptop's iGPU/NPU changes the cost ratios, so rerun
+the benchmark there before concluding anything about it.
 
 ## Layout
 
 ```
 keyframe_lab/
-  video.py        frame sources (file / webcam), resize, frame cap
-  models.py       YoloPersonSegmenter: any YOLO-seg weights -> one HxW person mask + latency
+  video.py        frame sources (file / image folder / webcam), resize, frame cap
+  models.py       YoloPersonSegmenter: YOLO-seg -> one HxW mask (person, ball, cup, ...) + latency; DirectML swap
   masks.py        IoU, bit-packed mask storage
   cache.py        run a model over a clip once, cache masks + per-frame ms (.npz)
-  strategies.py   Oracle (counts every model call) + strategies: heavy, tiny, hold-last(N)
-  evaluate.py     per-frame IoU vs pseudo-GT, cost model, summary row
+  davis.py        DAVIS 2017 loader, automatic person-object selection
+  flow.py         DIS flow, mask warping, flow composition, forward-backward confidence
+  strategies.py   call-counting Oracle + FlowStore; heavy, tiny, hold-last, warp chained, warp straight
+  latency.py      week 3: late heavy results; late hold-last, catch-up chained, catch-up straight
+  learned.py      week 4: accumulated confidence, refiner hook, learned keyframe trigger
+  refiner.py      week 4: tiny U-Net that corrects the warped mask's logit
+  online.py       real-model pipelines: SyncPipeline (benchmark), AsyncCatchUp (live demo)
+  evaluate.py     per-frame IoU vs pseudo-GT and DAVIS GT, cost model
 scripts/
-  cache_masks.py  build heavy (pseudo-GT) and tiny caches for a clip
-  run_baselines.py  evaluate all strategies, write summary.csv + per_frame.csv.gz
-  plot_pareto.py  IoU vs compute chart
-  spot_check.py   contact sheet to eyeball pseudo-GT quality
-tests/            unit tests on synthetic moving masks (no models needed)
-docs/week1/       smoke-test chart, spot-check sheet, summary.csv
-data/  weights/  runs/   gitignored
+  cache_davis.py      cache heavy + tiny masks for every DAVIS sequence
+  run_davis.py        week 2: all strategies x N=1..16, both references
+  plot_week2.py       week 2 Pareto chart
+  confidence.py       week 2: does fb confidence find the wrong pixels?
+  davis_spot_check.py contact sheet: DAVIS person GT vs heavy model, per sequence
+  run_latency.py      week 3: latency sweep
+  live.py             week 3: three-panel demo with graphs (webcam, video, or DAVIS replay)
+  week4.py            week 4: build data, train refiner + trigger, evaluate on DAVIS val
+  plot_week4.py       week 4 charts + trigger-vs-every-N headline
+  failures.py         week 4 failure breakdown + soccer ball
+  bench_pipeline.py   measured latency, end-to-end ms/frame, peak memory, energy (laptop)
+  cache_masks.py, run_baselines.py, plot_pareto.py, spot_check.py   week 1 (single video)
+docs/week1..4, docs/bench   charts and the CSV/JSON behind every table here
 ```
 
-Planned additions: `flow.py` (DIS, forward-backward confidence) and warp strategies in week 2,
-`live.py` (webcam, async catch-up, split screen) in week 3, `refiner.py` / `trigger.py` in week 4.
-
-## Quick start
+## Setup
 
 ```bash
-python -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"            # torch from PyPI works on CPU
-curl -L -o data/vtest.avi https://raw.githubusercontent.com/opencv/opencv/4.x/samples/data/vtest.avi
-python scripts/cache_masks.py data/vtest.avi --weights yolo11x-seg.pt --max-frames 300 --threads 4
-python scripts/cache_masks.py data/vtest.avi --weights yolo11n-seg.pt --max-frames 300 --threads 4
-python scripts/run_baselines.py runs/vtest
-python scripts/plot_pareto.py runs/vtest
-python scripts/spot_check.py data/vtest.avi runs/vtest --every 50
+python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+mkdir weights && cd weights
+curl -LO https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11x-seg.pt
+curl -LO https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-seg.pt
+cd ..
+```
+
+DAVIS: download [DAVIS-2017-trainval-480p.zip](https://data.vision.ee.ethz.ch/csergi/share/davis/DAVIS-2017-trainval-480p.zip)
+(about 800 MB) and unzip it so that `data/DAVIS/JPEGImages/480p/<seq>/` exists.
+`soccerball` goes in its own root, `data/DAVIS_ball/`, so it stays out of the person runs.
+
+## Reproduce
+
+```bash
+python scripts/cache_davis.py data/DAVIS                                   # ~40 min on 4 cores
+python scripts/cache_davis.py data/DAVIS_ball --out runs/davis_ball --target ball
+python scripts/bench_pipeline.py micro data/DAVIS/JPEGImages/480p/dance-twirl   # runs/bench.json
+python scripts/run_davis.py data/DAVIS --bench runs/bench.json --workers 4  # week 2
+python scripts/plot_week2.py runs/davis
+python scripts/confidence.py data/DAVIS
+python scripts/run_latency.py data/DAVIS                                   # week 3
+python scripts/week4.py data && python scripts/week4.py train --epochs 6   # week 4 (~45 min CPU); trained weights: models/refiner.pt
+python scripts/bench_pipeline.py micro data/DAVIS/JPEGImages/480p/dance-twirl   # again, adds refiner ms
+python scripts/week4.py eval && python scripts/plot_week4.py
+python scripts/failures.py data/DAVIS
+python scripts/bench_pipeline.py e2e data/DAVIS/JPEGImages/480p/dance-twirl --seconds 15
 pytest -q
 ```
 
-Ultralytics downloads the weights on first use.
-
 ## How evaluation works
 
-1. Run the heavy model on every frame once and cache it. That cache is the pseudo ground truth.
-2. Run the tiny model on every frame once and cache it.
-3. Every strategy is replayed from the caches through an `Oracle` that counts heavy, tiny and
-   (from week 2) flow calls. Cost = calls x median measured latency. A strategy cannot
-   under-report cost because it never touches a model directly.
+1. Run the big model and the small model once on every frame of every clip, and cache the
+   masks with per-frame latency.
+2. Replay each strategy from the caches through an `Oracle` that counts every big-model,
+   small-model, flow, warp and refiner call. Compute = calls x the median per-call latency
+   from `bench_pipeline.py micro`, measured on an otherwise idle machine. A strategy can't
+   under-report, because it never touches a model directly.
+3. Score every frame against two references:
+   - **DAVIS hand labels** (real accuracy). DAVIS labels objects without class names, so an
+     object counts as a person if the big model covers more than half of its pixels over the
+     clip. That keeps a rider and drops the horse.
+   - **The big model on that frame** (pseudo-GT). Shows how far the cheap path drifts from
+     what the big model would have said.
+4. The end-to-end benchmark then reruns key strategies with the real models, no caches,
+   to check that the cost model holds. It does: chained N=8 is predicted at 95.7 ms/frame and
+   measured at 98.7.
 
-This makes a full N=1..16 sweep take seconds instead of re-running YOLO11x 16 times.
+**Clip selection.** I took all 53 DAVIS 2017 trainval clips with people and dropped 17
+where more than 25% of the big model's person pixels fall on people DAVIS didn't label, which
+are mostly crowds (breakdance, dance-twirl, india, judo, skate-park). Leaving those in would
+penalize every strategy for finding real people. 36 clips and 2,410 frames remain. The
+decision for each clip is in [`docs/week2/sequences.csv`](docs/week2/sequences.csv), and the
+contact sheet [`docs/week2/davis_spot_check.jpg`](docs/week2/davis_spot_check.jpg) shows DAVIS
+person labels in green and the big model's outline in red.
 
-Compute unit: **model-ms per second of video**, wall clock at a fixed thread count. Under 1000
-means the strategy keeps up in real time on this machine.
+## Week 2: flow warping on DAVIS
 
-## Week 1 results (smoke test, not the real dataset)
+![Pareto](docs/week2/pareto.png)
 
-Clip: OpenCV `vtest.avi`, first 300 frames, 768x576, **10 fps**, many small pedestrians.
-Machine: 4-thread cloud CPU, torch 2.x, imgsz 640.
+36 clips, 24 fps. "ms/frame" is compute per frame from the cost model. "p10" is the
+10th-percentile frame, because the bad frames are what you see.
 
-| Strategy | mean IoU | p10 IoU | heavy calls | compute (ms / s video) |
+| Strategy | ms/frame | speedup vs big | IoU vs DAVIS | p10 vs DAVIS | IoU vs big model | p10 vs big |
+|---|---|---|---|---|---|---|
+| big model every frame | 476.3 | 1.0x | 0.802 | 0.671 | 1.000 | 1.000 |
+| small model every frame | 34.5 | 13.8x | **0.754** | 0.599 | 0.835 | 0.679 |
+| hold-last N=2 | 239.5 | 2.0x | 0.741 | 0.555 | 0.874 | 0.629 |
+| hold-last N=4 | 120.8 | 3.9x | 0.645 | 0.370 | 0.729 | 0.403 |
+| hold-last N=8 | 62.5 | 7.6x | 0.530 | 0.180 | 0.582 | 0.196 |
+| hold-last N=16 | 33.2 | 14.3x | 0.425 | 0.047 | 0.461 | 0.056 |
+| warp chained N=2 (DIS medium) | 258.6 | 1.8x | 0.793 | 0.664 | 0.942 | 0.848 |
+| warp chained N=4 (DIS medium) | 149.3 | 3.2x | 0.770 | 0.626 | 0.875 | 0.716 |
+| warp chained N=8 (DIS medium) | 95.7 | 5.0x | 0.714 | 0.519 | 0.786 | 0.537 |
+| warp chained N=16 (DIS medium) | 68.8 | 6.9x | 0.616 | 0.304 | 0.671 | 0.321 |
+| warp chained N=4 (DIS fast @0.5x) | 123.8 | 3.8x | 0.737 | 0.565 | 0.838 | 0.623 |
+| warp chained N=8 (DIS fast @0.5x) | 66.0 | 7.2x | 0.660 | 0.406 | 0.728 | 0.426 |
+| warp chained N=16 (DIS fast @0.5x) | 37.0 | 12.9x | 0.553 | 0.192 | 0.603 | 0.210 |
+| warp straight N=4 (DIS medium) | 149.3 | 3.2x | 0.754 | 0.601 | 0.859 | 0.673 |
+| warp straight N=8 (DIS medium) | 95.7 | 5.0x | 0.672 | 0.342 | 0.742 | 0.346 |
+| warp straight N=16 (DIS medium) | 68.8 | 6.9x | 0.569 | 0.013 | 0.621 | 0.024 |
+
+Full N=1..16 sweep: [`docs/week2/summary.csv`](docs/week2/summary.csv).
+
+**Verdict.** Chained beats straight at every N > 2, and both beat hold-last. Warping roughly
+halves the accuracy lost between keyframes. It does not beat the small model on the Pareto
+frontier. To match the small model's 0.754 you need N <= 4, which costs 4.3x the small
+model's compute. The reasons, in order of size:
+
+1. The big model is only 13.8x the small one here. With N=16 the big-model calls alone cost
+   29.8 ms/frame, nearly the whole small-model budget.
+2. DIS medium costs as much as the small model (37 ms vs 34.5 ms per frame). The cheap DIS
+   config is 13x faster but tracks much worse.
+3. DAVIS is hard for flow. The top quarter of frames move 13.7+ px/frame inside the
+   person (24 fps, sports, dancing, parkour). Webcam footage moves less.
+
+**Forward-backward confidence.** Accumulated forward-backward consistency (Sundaram et al.,
+ECCV 2010), measured near the mask with keyframes every 9 frames:
+
+| frames since keyframe | wrong pixels | AUROC (low conf → wrong) | error rate, conf < 0.5 | error rate, conf ≥ 0.5 | errors flagged low-conf |
+|---|---|---|---|---|---|
+| 1 | 6.9% | 0.65 | 13.2% | 4.9% | 47% |
+| 4 | 14.3% | 0.72 | 22.6% | 5.8% | 80% |
+| 8 | 23.0% | 0.72 | 31.0% | 6.5% | 91% |
+| all | 15.2% | 0.74 | 24.7% | 5.8% | 81% |
+
+The confidence map knows where the warp is wrong. Pixels it trusts are wrong about 6% of the
+time at any distance from the keyframe. But it is coarse: by 8 frames out it distrusts 68% of
+the band around the mask, so it flags most errors by flagging most pixels. Example:
+[`docs/week2/confidence.jpg`](docs/week2/confidence.jpg).
+
+## Week 3: late results, and the live demo
+
+Live, a big-model call on frame k comes back at frame k + d. At 476 ms, that's d = 12 frames
+at 24 fps and d = 15 at 30 fps. Three ways to use a late result, scored only on frames
+t ≥ d:
+
+- **late hold-last:** show the newest result as-is.
+- **catch-up chained:** keep per-frame flows in a ring buffer. When the late mask arrives, warp
+  it through flows k+1..now in one go, then keep moving it with per-frame flow. This is the
+  low-latency scheme from Li et al. (CVPR 2018), applied to masks. It needs no extra flow
+  calls (they were computed anyway), d extra warps, and d flow fields of memory.
+- **catch-up straight:** one flow(now, k) per frame.
+
+![Latency](docs/week3/latency.png)
+
+| d (frames late) | small model | late hold-last | catch-up chained | catch-up straight |
 |---|---|---|---|---|
-| heavy every frame (YOLO11x-seg, 674 ms/frame) | 1.000 | 1.000 | 300 | 6735 |
-| tiny every frame (YOLO11n-seg, 51 ms/frame) | 0.867 | 0.807 | 0 | 508 |
-| hold-last N=2 | 0.827 | 0.565 | 150 | 3368 |
-| hold-last N=4 | 0.610 | 0.266 | 75 | 1684 |
-| hold-last N=8 | 0.406 | 0.095 | 38 | 853 |
-| hold-last N=16 | 0.260 | 0.054 | 19 | 427 |
+| 4 | 0.754 | 0.408 | **0.648** | 0.577 |
+| 8 | 0.754 | 0.310 | **0.512** | 0.448 |
+| 12 (measured, 24 fps) | 0.754 | 0.276 | **0.421** | 0.391 |
+| 16 | 0.755 | 0.262 | 0.367 | **0.379** |
 
-![Pareto](docs/week1/pareto.png)
+IoU vs DAVIS labels, big model runs every d frames (one worker, always busy). Catch-up
+recovers a lot of what latency costs: +0.24 IoU at d=4 and +0.15 at the measured d=12. It
+still loses to the small model, because a late mask is always at least d frames old before
+warping. Past d ≈ 15, the long chain of warps drifts more than a single straight warp does.
 
-What this says so far:
+**Demo.** `scripts/live.py` shows three panels, each with a scrolling graph underneath:
+(1) the big model alone, showing each result when it lands, (2) the small model every frame,
+(3) big model + DIS catch-up. All three share one big-model thread.
 
-- **Tiny is a strong baseline here.** 0.87 IoU at 13x less compute than heavy. Week 2's warp
-  strategies have to beat 0.87 at under ~500 ms/s to matter on this kind of footage.
-- **Hold-last collapses fast** on small, moving people at 10 fps. A pedestrian a few dozen
-  pixels wide that moves 5 px/frame loses most of its overlap within a few frames. This is
-  close to the worst case for hold-last and good for showing why warping is needed.
-- Real-time on this CPU needs hold-last N >= 7 at 10 fps, or N >= 21 at 30 fps (heavy is
-  ~1.5 fps). The heavy model can't be anywhere near real time on CPU, which is the premise.
-- Pseudo-GT looks clean on the contact sheet ([`docs/week1/spot_check.jpg`](docs/week1/spot_check.jpg)): every visible
-  pedestrian is segmented; tiny mostly agrees but misses partly-occluded and distant people.
+![Demo frame](docs/week3/demo_frame.jpg)
 
-## Assumptions (week 1)
+```bash
+python scripts/live.py                                   # webcam, people
+python scripts/live.py --target cup                      # person, ball, cup, bottle, dog, cat, car
+python scripts/live.py --davis data/DAVIS --seq parkour --record demo.mp4   # adds IoU vs DAVIS labels
+```
 
-- **Pseudo-GT = YOLO11x-seg** on every frame, so heavy scores 1.0 by definition. All IoU
-  numbers mean "agreement with the heavy model", not "accuracy". DAVIS 2017 is the stretch
-  check for real accuracy.
-- **Instances are unioned** into one person/background mask. Simpler metric; per-instance
-  tracking is out of scope.
-- **Both-empty frames score 1.0.** `mean_iou_nonempty` excludes them; the clip had none.
-- **Same settings for both models** (imgsz 640, conf 0.25, person class only, retina masks),
-  so only model size differs.
-- **Offline idealization:** a heavy result is usable on the frame it was requested. Live, it
-  arrives ~d frames later. Week 3's async catch-up deals with that, and will also add a
-  "hold-last with real latency" baseline, which is the honest naive comparison for the demo.
-- **Costs add up** sequentially. Latency is the median of batch-1 calls after 2 warm-up calls.
-- **Smoke-test clip is 10 fps.** The project's premise assumes 30 fps webcam footage, where
-  motion per frame is ~3x smaller and every N-based strategy looks better. Re-run on own
-  30 fps footage before drawing conclusions.
+Graphs: frames of staleness, ms per frame, flow confidence, and a grey tick each time a
+big-model result lands. In DAVIS replay they also show per-frame IoU. On the 4-core VM the
+three panels together run at about 8.5 fps, because they share the cores. The isolated numbers
+are in the efficiency table below. Over a 150-frame parkour replay: big model alone 0.294,
+small model 0.867, big + flow 0.323. Parkour is one of the fastest clips.
 
-## Next (week 2)
+## Week 4: refiner, learned trigger, failure analysis
 
-- `flow.py`: OpenCV DIS (`PRESET_FAST` / `MEDIUM`), timed like the models; forward-backward
-  consistency map.
-- Strategies: warp chained frame to frame, warp straight from keyframe. Add flow cost.
-- First real Pareto chart on 30 fps own footage (2-3 clips: slow walk, fast motion, occlusion).
+Trained on 28 DAVIS train-split clips, scored on the 8 kept val-split clips (no clip in
+both). The val set is small, so treat differences under about 0.02 as noise.
 
-## Prior art
+**Refiner.** A 118k-parameter U-Net sees the current frame, the warped mask, and the
+accumulated confidence at 256x144. It outputs a correction to the warped mask's logit,
+which is upsampled and added at full resolution, so sharp warped edges survive where it has
+nothing to fix. It was trained against the big model's masks, 6 epochs, about 40 min on CPU.
+It takes 14.7 ms per call, and its confidence input needs a reverse flow (+37 ms).
 
-Deep Feature Flow (Zhu et al., CVPR 2017); Low-Latency Video Semantic Segmentation (Li et al.,
-CVPR 2018); DVSNet (Xu et al., 2018); Accel (Jain et al., CVPR 2019).
+| val, every-N | ms/frame | IoU vs DAVIS | p10 | IoU vs big |
+|---|---|---|---|---|
+| small model every frame | 34.5 | 0.739 | 0.447 | 0.795 |
+| warp chained N=4 | 149.6 | 0.787 | 0.619 | 0.875 |
+| + refiner N=4 | 189.1 | 0.793 | 0.625 | 0.880 |
+| warp chained N=8 | 95.3 | 0.723 | 0.470 | 0.786 |
+| + refiner N=8 | 141.4 | 0.748 | 0.548 | 0.808 |
+| warp chained N=16 | 69.6 | 0.623 | 0.304 | 0.665 |
+| + refiner N=16 | 118.7 | 0.679 | 0.420 | 0.714 |
+
+It helps more the further you get from the keyframe (+0.006 at N=4, +0.056 at N=16) and lifts
+the bad frames most. The +46 ms comes mostly from the reverse flow. Feeding it no confidence
+would save 37 ms of that, but that variant wasn't trained or scored here.
+
+**Learned keyframe trigger.** A small linear model predicts the current warped mask's IoU
+from cheap features: frames since keyframe, uncertainty inside the mask and on its edge,
+mask-area change, flow magnitude, and whether the mask touches the border. Held-out
+correlation with the true IoU is 0.57 (MAE 0.11). The big model runs when the prediction
+drops below τ. The headline compares against every-N at the same number of big-model calls:
+
+| τ | big calls / 100 frames | trigger IoU | every-N IoU at same calls | Δ IoU | Δ p10 |
+|---|---|---|---|---|---|
+| 0.60 | 12.8 | 0.696 | 0.720 | −0.025 | −0.030 |
+| 0.70 | 18.7 | 0.757 | 0.754 | +0.004 | +0.029 |
+| 0.75 | 26.1 | 0.762 | 0.788 | −0.026 | −0.044 |
+| 0.80 | 36.8 | 0.799 | 0.797 | +0.002 | +0.016 |
+
+![Week 4](docs/week4/trigger_refiner.png)
+
+**No gain.** At equal big-model calls, the trigger is within ±0.03 of plain every-N and
+costs more, because it needs the reverse flow every frame for its features. The predictor
+isn't sharp enough (r = 0.57) to place keyframes better than a metronome on these clips.
+Combined with the refiner it reaches +0.015 at τ = 0.7, which is still inside the noise.
+Next steps, if this is pursued: train the trigger on the decision itself (did a keyframe here
+raise the next k frames' IoU?) instead of on IoU regression, and use more val data.
+
+**Failure breakdown.** Non-key frames at N=8, bucketed by what DAVIS labels show happening
+since the keyframe:
+
+![Failures](docs/week4/failures.png)
+
+| bucket | frames | hold-last | warp chained | warp straight | small model |
+|---|---|---|---|---|---|
+| normal | 1537 | 0.513 | 0.708 | 0.671 | 0.750 |
+| fast motion (≥ 13.7 px/frame) | 479 | 0.434 | 0.697 | 0.626 | 0.770 |
+| new person entering | 50 | 0.344 | 0.645 | 0.433 | 0.748 |
+| occlusion / leaving (area < 0.67x) | 28 | 0.249 | 0.417 | 0.335 | 0.604 |
+| soccer ball (separate clip, `--target ball`) | 48 | 0.323 | **0.643** | 0.539 | 0.558 |
+
+Chained warping holds up under fast motion (0.697 vs 0.708 normal), better than expected.
+Occlusion is the real weak spot. A warped mask can't know that the person is now behind
+something, and straight warping can't add a person who walked in after the keyframe.
+On the ball, the big model gets 0.828 IoU and the small model misses the ball completely in
+19 of 48 frames. That gap is what keyframing needs, and it's the one place here where
+warping beats the small model.
+
+## Efficiency (measured, no estimates)
+
+`bench_pipeline.py e2e`: each strategy runs with the real models in its own process, over the
+dance-twirl clip looped for at least 15 s, single stream. Memory is peak resident set size of
+that process. The budget for 30 fps is 33.3 ms/frame.
+
+| strategy | ms/frame | p95 ms | speedup vs big | fits 30 fps? | peak RSS (MB) |
+|---|---|---|---|---|---|
+| big model every frame | 473.6 | 523.7 | 1.0x | no | 1462 |
+| small model every frame | 42.9 | 53.5 | 11.0x | no | 928 |
+| hold-last N=4 / 8 / 16 | 123.5 / 64.2 / 30.7 | 511 / 514 / 488 | 3.8x / 7.4x / 15.4x | no / no / **yes** | 1474 / 1454 / 1473 |
+| warp chained N=4 / 8 / 16 (DIS medium) | 170.6 / 98.7 / 70.2 | 557 / 499 / 459 | 2.8x / 4.8x / 6.7x | no | 1468 / 1483 / 1497 |
+| warp straight N=4 / 8 / 16 (DIS medium) | 159.9 / 102.0 / 71.9 | 532 / 528 / 466 | 3.0x / 4.6x / 6.6x | no | 1495 / 1490 / 1481 |
+| warp chained + refiner N=4 / 8 / 16 | 169.8 / 115.6 / 87.0 | 509 / 515 / 466 | 2.8x / 4.1x / 5.4x | no | 1492 / 1490 / 1495 |
+| warp chained N=8 (DIS fast @0.5x) | 64.6 | 469.4 | 7.3x | no | 1481 |
+| async catch-up (live), cheap path only | 6.8 | 40.7 | n/a | yes, with the big model in a parallel thread | 1552 (flow buffer peak 59 MB) |
+
+Notes:
+- p95 is a keyframe frame for every keyframe strategy. A sequential pipeline stalls for about
+  half a second at every keyframe, so the averages hide a visible stutter. The async version
+  fixes this by running the big model in a separate thread.
+- The refiner row here passes no confidence input (no reverse flow). That's the cheaper
+  variant mentioned above, so it's timing only, not a scored config.
+- Memory is dominated by PyTorch plus the models: 1.45 GB with the big model loaded, 0.9 GB
+  with only the small one. Flow and warping add under 50 MB. The live catch-up buffer peaked
+  at 59 MB (one 854x480x2 float32 field, 3.3 MB, per frame of latency).
+
+**Per-frame overhead floor** (median per call, `docs/bench/bench.json`): DIS medium flow
+37.0 ms, DIS fast @0.5x 2.8 ms, one mask warp 1.3 ms, refiner 14.7 ms, plus reverse flow when
+confidence is used. So the cheapest warped frame costs about 4 ms. The best-quality one
+(medium flow + confidence + refiner) costs about 90 ms.
+
+**Real-time check on this machine:** at 30 fps, only hold-last at N=16 and the async live
+pipeline's cheap path fit 33 ms. Even the small model alone (42.9 ms end to end) does not.
+
+**Energy:** not measured. The cloud VM has no power sensors. Column for the laptop:
+
+| strategy | J per second of video (laptop) |
+|---|---|
+| all of the above | run `bench_pipeline.py e2e --power ...` on the laptop to fill in |
+
+## Run it on the laptop
+
+Windows, Ryzen AI 7 350 (Zen 5, Radeon 860M, XDNA 2 NPU):
+
+```powershell
+python scripts\bench_pipeline.py micro data\DAVIS\JPEGImages\480p\dance-twirl --threads 8 --out runs\bench_laptop.json
+python scripts\bench_pipeline.py e2e  data\DAVIS\JPEGImages\480p\dance-twirl --threads 8 --seconds 60 --power wmi --out runs\bench_e2e_laptop.json
+```
+
+**Measuring energy.** Two power sources are supported. Idle power is measured for 30 s first
+and subtracted, so the result is joules spent on the work per second of 30 fps video.
+
+- `--power wmi`: battery discharge rate from Windows (`root/wmi BatteryStatus`), whole-system
+  watts. Unplug the charger, close other apps, keep brightness fixed. The PowerShell poller
+  itself costs a little CPU, but it's the same during idle and every run, so it mostly cancels.
+- `--power hwinfo:C:\path\log.csv`: CPU package power from an HWiNFO sensor log. Start
+  HWiNFO logging (1 s interval) before the benchmark and stop it after. Works on AC power,
+  but measures CPU package only.
+
+Use `--seconds 60` or more so each run spans enough power samples.
+
+**Radeon iGPU (DirectML), optional.** Untested here, since the cloud has no DirectML:
+
+```powershell
+yolo export model=weights\yolo11x-seg.pt format=onnx imgsz=640
+pip uninstall -y onnxruntime; pip install onnxruntime-directml
+python scripts\live.py --heavy weights\yolo11x-seg.onnx --device dml
+```
+
+`--device dml` keeps Ultralytics' pre- and post-processing and moves only the network onto
+ONNX Runtime's DirectML provider. The NPU (Ryzen AI Software / Vitis AI) is a later step.
+
+## Assumptions
+
+- **Instances are unioned** into one person/background mask.
+- **Both-empty frames score 1.0** for the pseudo-GT metric. DAVIS metrics skip frames with no
+  labeled person.
+- **Same settings for both models** (imgsz 640, conf 0.25, target class only, retina masks).
+- **Costs add** in the sequential pipelines. The async demo overlaps the big model with the
+  cheap path, which is why its cheap path is so fast.
+- **Flows are DIS on grayscale.** "medium" is full resolution; "fast @0.5x" runs at half
+  resolution and upsamples the flow field.
+- **Latency sweep assumes N = d** (one big-model worker that is always busy).
+- **Week 1's smoke test** on vtest.avi (10 fps) is in [`docs/week1/`](docs/week1/), now
+  superseded by DAVIS.
+
+## Prior art and credits
+
+- Deep Feature Flow, Zhu et al., CVPR 2017: keyframe features propagated by flow.
+- Low-Latency Video Semantic Segmentation, Li et al., CVPR 2018: the late-keyframe
+  catch-up scheme that week 3 applies to masks.
+- DVSNet, Xu et al., CVPR 2018 and Accel, Jain et al., CVPR 2019: adaptive keyframes and
+  correcting propagated results.
+- DIS optical flow, Kroeger et al., ECCV 2016 (OpenCV implementation).
+- Forward-backward consistency check, Sundaram et al., ECCV 2010.
+- DAVIS 2017, Pont-Tuset et al., 2017. YOLO11-seg, Ultralytics.
+- Related, different domain: [lag-lab](https://github.com/matthewhamilton3141/lag-lab) pairs a
+  fast and a slow tracker for robots. No shared code.
