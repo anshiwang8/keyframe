@@ -13,6 +13,7 @@ times the median ms per call from --bench. Grey ticks mark the keyframe panel's 
 Panels are strategy specs, so any config can be plugged in without touching this file:
 
     NAME [key=value ...] [label='shown title'] [flow=medium|fast@0.5|...]
+         [cache=MODEL_CACHE] [key_ms=MS] [cheap_ms=MS]
 
 NAME is a short name (heavy, tiny, hold_last, warp_chained, warp_straight, late_hold_last,
 catchup_chained, catchup_straight) or `module:Class` for any class with the Strategy
@@ -56,9 +57,12 @@ REGISTRY = {
     "catchup_straight": latency.CatchUpStraight,
 }
 DEFAULT_PANELS = [
-    "heavy label='Big model every frame (YOLO11x-seg)'",
-    "tiny label='Small model every frame (YOLO11n-seg)'",
-    "warp_chained n=8 flow=medium label='Keyframe + flow (big every 8th, DIS warp)'",
+    "heavy label='Big model every frame (YOLO11x-seg)' short='Big model'",
+    "tiny label='Small model every frame (YOLO11n-seg)' short='Small model'",
+    # week 5 best (docs/lean): YOLO11m-seg INT8 384x640 on every 3rd frame, DIS ultrafast in the
+    # mask's grown box. key_ms / cheap_ms are its measured medians (docs/lean/summary.csv).
+    "keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True cache=yolo11m-seg_384x640_int8@cpu "
+    "key_ms=144.8 cheap_ms=1.58 label='Keyframe: m INT8 every 3rd + ROI flow' short='Keyframe'",
 ]
 # Categorical slots 1-4 of the dark palette (validated: scripts in the dataviz guide), BGR
 # for OpenCV. Identity also shows in the legend text and panel titles, never color alone.
@@ -89,9 +93,11 @@ class Panel:
     breakdown: dict = field(default_factory=dict)  # avg ms/frame per call type
     ms_per_frame: float = 0.0
 
+    short_label: str | None = None
+
     @property
     def short(self) -> str:
-        return self.label.split(" (")[0]
+        return self.short_label or self.label.split(" (")[0].split(":")[0]
 
 
 def parse_spec(spec: str):
@@ -105,6 +111,7 @@ def parse_spec(spec: str):
             kw[k] = v
     label = kw.pop("label", None)
     flow = kw.pop("flow", None)
+    opts = {k: kw.pop(k) for k in ("cache", "key_ms", "cheap_ms", "short") if k in kw}
     if name in REGISTRY:
         cls = REGISTRY[name]
     else:
@@ -114,7 +121,7 @@ def parse_spec(spec: str):
     if label is None:
         params = getattr(strat, "params", {}) or {}
         label = strat.name + "".join(f" {k}={v}" for k, v in params.items()) + (f" ({flow})" if flow else "")
-    return strat, label, flow
+    return strat, label, flow, opts
 
 
 def load_clip(davis, cache_root, seq, gt_mode):
@@ -126,19 +133,27 @@ def load_clip(davis, cache_root, seq, gt_mode):
     gt = person_gt(ids, heavy.masks).mask if gt_mode == "person" else ids > 0
     if frames.shape[1:3] != heavy.masks.shape[1:]:
         raise SystemExit(f"{seq}: frames {frames.shape[1:3]} vs cache {heavy.masks.shape[1:]}")
-    return frames, heavy, tiny, gt, heavy.meta.fps
+    return frames, heavy, tiny, gt, heavy.meta.fps, run
 
 
 CALLS = (("heavy", "big"), ("tiny", "small"), ("flow", "flow"), ("warp", "warp"), ("refine", "refiner"))
 
 
-def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict):
+def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict, run_dir: Path):
     """Replay each spec. Per-frame compute is the cost model applied to the calls the
-    strategy made between two yields, i.e. the calls it needed to produce that frame."""
+    strategy made between two yields, i.e. the calls it needed to produce that frame.
+
+    Per-panel options in the spec: cache=NAME uses runs/.../<seq>/NAME.npz as the keyframe
+    model instead of yolo11x-seg; key_ms=MS bills each keyframe call at MS instead of the
+    big model's bench time; cheap_ms=MS bills every frame that ran the cheap path (flow,
+    warp, refiner) at a flat MS, for strategies timed end to end (e.g. lean.LeanChained)."""
     stores: dict[str, strategies.FlowStore] = {}
     panels = []
     for i, spec in enumerate(specs):
-        strat, label, flow = parse_spec(spec)
+        strat, label, flow, opts = parse_spec(spec)
+        key_masks = heavy.masks
+        if "cache" in opts:
+            key_masks = MaskCache.load(run_dir / f"{opts['cache']}.npz").masks
         store = None
         if flow:
             if flow not in stores:
@@ -146,22 +161,34 @@ def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict):
                 stores[flow] = strategies.FlowStore(frames, DISFlow(preset, float(scale or 1)))
             store = stores[flow]
         flow_ms = bench.get("flow_ms", {}).get(flow, store.median_ms if store else 0.0)
-        c = CostModel(cost.heavy_ms, cost.tiny_ms, flow_ms, cost.warp_ms, cost.refine_ms)
+        c = CostModel(float(opts.get("key_ms", cost.heavy_ms)), cost.tiny_ms, flow_ms, cost.warp_ms, cost.refine_ms)
         unit = {"heavy": c.heavy_ms, "tiny": c.tiny_ms, "flow": c.flow_ms, "warp": c.warp_ms, "refine": c.refine_ms}
-        oracle = strategies.Oracle(heavy.masks, tiny.masks, frames, store)
-        p = Panel(spec, label, flow, strat, SERIES[i % len(SERIES)])
-        prev = c.total_ms(oracle.counts)
+        cheap = opts.get("cheap_ms")
+        oracle = strategies.Oracle(key_masks, tiny.masks, frames, store)
+        p = Panel(spec, label, flow, strat, SERIES[i % len(SERIES)], short_label=opts.get("short"))
+        prev = {k: 0 for k in unit}
+        spent = {name: 0.0 for _, name in CALLS} | {"keyframe": 0.0, "flow+warp": 0.0}
         for t, (m, info) in enumerate(strat.run(oracle)):
             p.masks.append(m)
             p.infos.append(info)
             p.ious.append(np.nan if m is None else iou(m, gt[t]))
-            now = c.total_ms(oracle.counts)
-            p.frame_ms.append(now - prev)
-            prev = now
+            d = {k: getattr(oracle.counts, k) - prev[k] for k in unit}
+            prev = {k: getattr(oracle.counts, k) for k in unit}
+            ms = 0.0
+            for k, name in CALLS:
+                if k == "heavy" and "cache" in opts:
+                    name = "keyframe"
+                if cheap is not None and k in ("flow", "warp", "refine"):
+                    continue
+                spent[name] += d[k] * unit[k]
+                ms += d[k] * unit[k]
+            if cheap is not None and (d["flow"] or d["warp"] or d["refine"]):
+                spent["flow+warp"] += float(cheap)
+                ms += float(cheap)
+            p.frame_ms.append(ms)
         T = len(frames)
-        p.ms_per_frame = c.total_ms(oracle.counts) / T
-        p.breakdown = {name: getattr(oracle.counts, k) * unit[k] / T for k, name in CALLS
-                       if getattr(oracle.counts, k)}
+        p.ms_per_frame = sum(p.frame_ms) / T
+        p.breakdown = {k: v / T for k, v in spent.items() if v}
         panels.append(p)
     return panels
 
@@ -243,6 +270,7 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys):
     ph = int(round(pw * h0 / w0))
     head = 44
     ticks = next(iter(keys.values()), None)
+    tick_name = next((p.short for p in panels if id(p) in keys), "")
     W = pw * len(panels)
     H = head + ph + 2 * GRAPH_H + 26
     T = len(frames)
@@ -263,8 +291,8 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys):
         texts.append(((x + 10, 27), sub, fonts.small, TEXT2))
         if id(p) in keys:
             sk = p.infos[t].get("since_key")
-            tag = "KEYFRAME: big model ran" if keys[id(p)][t] else \
-                "waiting for first big-model result" if sk is None else f"{sk} frames since keyframe"
+            tag = "KEYFRAME: model ran" if keys[id(p)][t] else \
+                "waiting for first big-model result" if sk is None else f"{sk} frame{'s' if sk != 1 else ''} since keyframe"
             tw = int(fonts.small.getlength(tag))
             cv2.rectangle(canvas, (x + 8, head + 8), (x + 16 + tw, head + 26), bgr(SURFACE), -1)
             texts.append(((x + 12, head + 10), tag, fonts.small, TEXT))
@@ -299,7 +327,7 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys):
     for xy, txt, font, fill in texts:
         d.text(xy, txt, font=font, fill=fill)
     foot = f"DAVIS 2017 '{seq}'  ·  frame {t + 1}/{T}  ·  {speed:g}x speed  ·  " \
-           f"compute = calls x median ms per call on a 4-core CPU (docs/bench)  ·  grey ticks = keyframes"
+           f"compute = calls x median ms per call on a 4-core CPU (docs/bench, docs/lean)  ·  grey ticks = {tick_name} keyframes"
     d.text((44, H - 20), foot, font=fonts.small, fill=TEXT2)
     return np.asarray(im)[..., ::-1].copy()
 
@@ -347,9 +375,9 @@ def main():
     gif_seqs = set(a.gif_seqs or a.seq[:1])
     out_fps = None
     for si, seq in enumerate(a.seq):
-        frames, heavy, tiny, gt, fps = load_clip(a.davis, a.cache_root, seq, a.gt)
+        frames, heavy, tiny, gt, fps, run_dir = load_clip(a.davis, a.cache_root, seq, a.gt)
         out_fps = out_fps or fps * a.speed
-        panels = run_panels(specs, frames, heavy, tiny, gt, cost, bench)
+        panels = run_panels(specs, frames, heavy, tiny, gt, cost, bench, run_dir)
         keys = keyframes(panels)
         clip_dir = tmp / f"{si:02d}_{seq}"
         clip_dir.mkdir()
