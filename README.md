@@ -53,6 +53,7 @@ keyframe_lab/
   learned.py      week 4: accumulated confidence, refiner hook, learned keyframe trigger
   refiner.py      week 4: tiny U-Net that corrects the warped mask's logit
   online.py       real-model pipelines: SyncPipeline (benchmark), AsyncCatchUp (live demo)
+  ort_seg.py      YOLO11-seg on ONNX Runtime (cpu / DirectML iGPU / VitisAI NPU), no torch at run time
   evaluate.py     per-frame IoU vs pseudo-GT and DAVIS GT, cost model
 scripts/
   cache_davis.py      cache heavy + tiny masks for every DAVIS sequence
@@ -66,6 +67,8 @@ scripts/
   plot_week4.py       week 4 charts + trigger-vs-every-N headline
   failures.py         week 4 failure breakdown + soccer ball
   bench_pipeline.py   measured latency, end-to-end ms/frame, peak memory, energy (laptop)
+  export_onnx.py      YOLO11-seg x/l/m -> fixed-shape ONNX (+ INT8 QDQ copy for the NPU)
+  run_accel.py        heavy model on iGPU/NPU in a worker, flow + catch-up on CPU; per-frame logs
   cache_masks.py, run_baselines.py, plot_pareto.py, spot_check.py   week 1 (single video)
 docs/week1..4, docs/bench   charts and the CSV/JSON behind every table here
 ```
@@ -358,16 +361,102 @@ and subtracted, so the result is joules spent on the work per second of 30 fps v
 
 Use `--seconds 60` or more so each run spans enough power samples.
 
-**Radeon iGPU (DirectML), optional.** Untested here, since the cloud has no DirectML:
+## Heavy model on the iGPU and NPU
+
+The CPU numbers above have the big model and the flow fighting over the same cores. The
+laptop has two other compute units sitting idle: the Radeon 860M iGPU and the XDNA 2 NPU.
+`scripts/run_accel.py` puts the big model on one of them in a background worker, keeps DIS
+flow + chained warp on the CPU in the main loop, and catches late results up through the
+buffered flows (week 3's `AsyncCatchUp`, unchanged). The small model is not in this
+pipeline; `--baseline` runs it every frame on the CPU as a comparison row only.
+
+`keyframe_lab/ort_seg.py` runs YOLO11-seg straight on ONNX Runtime: letterbox in cv2, one
+`session.run`, numpy mask decode for the target class. No PyTorch or Ultralytics at run
+time, so the CPU-side overhead around an accelerator call is small and peak memory drops
+(the small model every frame peaked at 369 MB here vs 928 MB through PyTorch in the
+efficiency table above; cloud CPU, different clips, so treat it as a rough ratio).
+Masks match Ultralytics' own output on the same ONNX file at IoU 0.989 (vtest, 10 frames).
+
+### 1. Export (any env with ultralytics)
 
 ```powershell
-yolo export model=weights\yolo11x-seg.pt format=onnx imgsz=640
-pip uninstall -y onnxruntime; pip install onnxruntime-directml
-python scripts\live.py --heavy weights\yolo11x-seg.onnx --device dml
+python scripts\export_onnx.py --models x l m                    # weights\yolo11{x,l,m}-seg.onnx, 640x640
+python scripts\export_onnx.py --models x l m --imgsz 384 640    # 16:9 input, ~40% less compute
 ```
 
-`--device dml` keeps Ultralytics' pre- and post-processing and moves only the network onto
-ONNX Runtime's DirectML provider. The NPU (Ryzen AI Software / Vitis AI) is a later step.
+384x640 loses nothing on DAVIS (854x480 letterboxes to 640x360 either way) but is the
+wrong choice for 4:3 webcams, where it downsamples more than 640x640 does.
+
+### 2a. iGPU (DirectML)
+
+```powershell
+python -m venv .venv-dml; .venv-dml\Scripts\activate
+pip install -e . onnx psutil
+pip uninstall -y onnxruntime; pip install onnxruntime-directml
+python scripts\run_accel.py run --davis data\DAVIS --seq dance-twirl --model weights\yolo11x-seg.onnx --device dml
+```
+
+### 2b. NPU (Ryzen AI Software, stretch)
+
+Install the NPU driver and Ryzen AI Software from AMD (it creates a `ryzen-ai-<version>`
+conda env with an ONNX Runtime build that has the VitisAI EP). In that env:
+
+```powershell
+conda activate ryzen-ai-<version>
+pip install --no-deps -e . ; pip install opencv-python pandas psutil   # keep AMD's onnxruntime
+# BF16: hand the EP the FP32 model; it converts to BF16 when it compiles
+python scripts\run_accel.py run --davis data\DAVIS --seq dance-twirl --model weights\yolo11m-seg.onnx --device npu
+# INT8: quantize first (uses AMD Quark XINT8 when importable, else ONNX Runtime QDQ)
+python scripts\export_onnx.py --models x l m --quantize --calib data\DAVIS\JPEGImages\480p\dance-twirl
+python scripts\run_accel.py run --davis data\DAVIS --seq dance-twirl --model weights\yolo11m-seg_int8.onnx --device npu
+```
+
+The first NPU session for a model compiles it (minutes) into `runs\vitisai_cache`; later
+runs load the cache. `session_load_s` in the summary shows which happened. Ops the NPU
+can't run fall back to the CPU silently: read
+`runs\vitisai_cache\<model>_report.json` after the first run to see the split. If most of
+the graph is on the CPU, the NPU row is measuring the CPU.
+
+INT8 notes: the head's decode tail (DFL, sigmoid, the concat of pixel boxes with 0..1
+scores) is kept in float. Quantizing it to one int8 scale zeroes every class score (that
+gave IoU 0.0 before the exclusion). With it excluded, ONNX Runtime's QDQ yolo11m matched FP32
+IoU (0.754 vs 0.754) at about half the CPU latency (155 vs 304 ms) on a 20-frame cloud smoke
+test, so INT8 is worth trying on the CPU path too. Check each int8 model's IoU on DAVIS before
+trusting it; 16 calibration frames from one clip is the bare minimum, use `--calib-n 100`.
+
+### 3. Sweep
+
+```powershell
+python scripts\run_accel.py sweep --davis data\DAVIS --seq dance-twirl `
+  --models weights\yolo11x-seg.onnx weights\yolo11l-seg.onnx weights\yolo11m-seg.onnx `
+  --devices cpu dml npu --baseline weights\yolo11n-seg.onnx --loops 3
+```
+
+One subprocess per model x device, so peak memory is per config. A device whose provider is
+missing in the current env is skipped, so run the sweep once in the DirectML venv (cpu, dml)
+and once in the Ryzen AI env (npu) with different `--out` folders. Frames arrive at
+`--fps` (30) like a camera; the clip plays forward, backward, forward so looping never
+feeds flow a scene cut.
+
+Logged per frame (`runs/accel/<model>@<device>/frames.csv`): main-loop wall ms and CPU ms,
+flow ms, and on frames where a heavy result lands its total / letterbox / `session.run` /
+decode ms, the worker thread's CPU ms, the catch-up length in frames, and IoU vs DAVIS
+labels for the caught-up mask and the raw stale mask. The summary adds p50/p95s, the share
+of frames over the 33 ms budget, process CPU cores busy, heavy results per second, flow
+buffer size, and peak working set. The iGPU's own allocations sit in driver-owned shared
+memory and mostly don't show in the process figure; Task Manager's "Shared GPU memory" has
+them.
+
+What to look for: `heavy_run_ms_p50` per device (the latency the catch-up has to cover),
+`cpu_cores_busy` (the point of offloading: it should fall well below the CPU row), and
+whether `iou_mean` holds up as `latency_frames_mean` shrinks.
+
+Don't run this while another benchmark is running on the laptop: they share cores, memory
+bandwidth and the power budget, and both sets of numbers are wrong.
+
+| model @ device | heavy run ms p50 | catch-up frames | main loop ms p50 | CPU cores busy | IoU (DAVIS) | peak MB |
+|---|---|---|---|---|---|---|
+| fill from `runs/accel/summary.csv` on the laptop | | | | | | |
 
 ## Assumptions
 
