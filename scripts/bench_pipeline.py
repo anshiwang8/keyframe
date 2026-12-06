@@ -109,6 +109,10 @@ def micro(a):
 
 # ---------------------------------------------------------------- one strategy (subprocess)
 def worker(a):
+    spec = json.loads(a.spec)
+    mode, n = spec["mode"], spec.get("n", 1)
+    if mode == "lean":  # before importing torch: an ONNX-only pipeline never loads it
+        return lean_worker(a, spec, load_clip(a.clip, a.long_side))
     import torch
 
     from keyframe_lab.models import YoloPersonSegmenter
@@ -116,8 +120,6 @@ def worker(a):
 
     torch.set_num_threads(a.threads)
     frames = load_clip(a.clip, a.long_side)
-    spec = json.loads(a.spec)
-    mode, n = spec["mode"], spec.get("n", 1)
     heavy = YoloPersonSegmenter(a.heavy) if mode not in ("tiny",) else None
     tiny = YoloPersonSegmenter(a.tiny) if mode == "tiny" else None
     flow = flow_from(spec.get("flow", a.flows[0]))
@@ -162,6 +164,48 @@ def worker(a):
         res["mean_latency_frames"] = eng.last_latency_frames
         eng.close()
     print(json.dumps(res))
+
+
+def lean_worker(a, spec, frames):
+    """{"mode": "lean", "heavy": "weights/yolo11x-seg.pt", "imgsz": 640, "n": 8,
+        "flow": "ultrafast@1+roi", "refiner": "models/refiner_lite.pt", "reset_tau": 12, "device": "cpu|dml"}"""
+    from keyframe_lab.lean import LeanPipeline
+
+    path = spec.get("heavy", a.heavy)
+    if path.endswith(".onnx"):  # e.g. INT8 export from scripts/export_onnx.py --quantize
+        from keyframe_lab.ort_seg import OrtSegmenter
+
+        heavy = OrtSegmenter(path, spec.get("device", "cpu"), threads=a.threads)
+    else:
+        import torch
+
+        from keyframe_lab.models import YoloPersonSegmenter
+
+        torch.set_num_threads(a.threads)
+        heavy = YoloPersonSegmenter(path, imgsz=spec.get("imgsz", 640), device=spec.get("device", "cpu"))
+    heavy.warmup(frames[0])
+    fs = spec.get("flow", "ultrafast@1+roi")
+    roi = fs.endswith("+roi")
+    preset, _, scale = fs.removesuffix("+roi").partition("@")
+    refiner = None
+    if spec.get("refiner"):
+        from keyframe_lab.refiner_lite import RefinerLite
+
+        refiner = RefinerLite.load(spec["refiner"], onnx=spec.get("refiner_onnx", True))
+    pipe = LeanPipeline(heavy, spec.get("n", 8), preset, float(scale or 1), roi, refiner, spec.get("reset_tau"))
+    for f in frames[:3]:
+        pipe.step(f)
+    rss_before = peak_rss_mb()
+    lat, count, t0 = [], 0, time.perf_counter()
+    while time.perf_counter() - t0 < a.seconds or count < len(frames):
+        for f in frames:
+            lat.append(pipe.step(f)[1]["ms"])
+            count += 1
+    wall = time.perf_counter() - t0
+    print(json.dumps({**spec, "frames": count, "wall_s": wall, "ms_per_frame": wall * 1e3 / count,
+                      "p50_step_ms": float(np.median(lat)), "p95_ms": float(np.percentile(lat, 95)),
+                      "max_ms": float(np.max(lat)), "peak_rss_mb": peak_rss_mb(), "rss_after_load_mb": rss_before,
+                      "start": t0, "end": t0 + wall}))
 
 
 # ---------------------------------------------------------------- power sources
@@ -214,6 +258,9 @@ class PowerSampler:
 
 
 def e2e(a):
+    if a.specs:  # explicit list, e.g. the lean configs from docs/lean/e2e_specs.json
+        specs = json.loads(Path(a.specs).read_text())
+        return run_specs(a, specs)
     specs = [{"mode": "heavy"}, {"mode": "tiny"}]
     for n in a.ns:
         specs += [{"mode": "hold", "n": n}, {"mode": "chained", "n": n}, {"mode": "straight", "n": n}]
@@ -221,6 +268,10 @@ def e2e(a):
             specs.append({"mode": "chained_refined", "n": n})
     specs.append({"mode": "chained", "n": 8, "flow": "fast@0.5"})
     specs.append({"mode": "async_catchup", "flow": "fast@0.5"})
+    return run_specs(a, specs)
+
+
+def run_specs(a, specs):
     power = PowerSampler(a.power) if a.power else None
     idle = None
     if power:
@@ -252,7 +303,7 @@ def e2e(a):
             r["power_w"], r["idle_w"] = p, p_idle
             # wall seconds spent per second of video, times power above idle
             r["joules_per_video_s"] = (p - p_idle) * (r["ms_per_frame"] * VIDEO_FPS / 1000)
-    heavy_ms = next(r["ms_per_frame"] for r in results if r["mode"] == "heavy")
+    heavy_ms = next((r["ms_per_frame"] for r in results if r["mode"] == "heavy"), results[0]["ms_per_frame"])
     for r in results:
         r["speedup_vs_heavy"] = heavy_ms / r["ms_per_frame"]
         r["fits_30fps"] = r["ms_per_frame"] <= 1000 / VIDEO_FPS
@@ -279,6 +330,7 @@ def main():
     p.add_argument("--ns", type=int, nargs="+", default=[4, 8, 16])
     p.add_argument("--power", help="wmi | hwinfo:<path to csv>")
     p.add_argument("--spec")
+    p.add_argument("--specs", help="JSON file with a list of specs for e2e")
     p.add_argument("--out", default=None)
     a = p.parse_args()
     if a.out is None:
