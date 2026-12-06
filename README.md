@@ -14,21 +14,24 @@ torch threads = 4, 854x480 DAVIS frames, imgsz 640. Nothing is estimated. The ta
 ![Masks moving, with per-frame IoU](docs/video/keyframe.gif)
 
 DAVIS `parkour` at half speed. Left to right: the big model on every frame, the small model on
-every frame, and the big model every 8th frame with its mask warped by DIS flow in between.
-The white outline is the DAVIS hand label. The graphs fill in as the clip plays, one line per
-panel:
+every frame, week 2's keyframe setup (big model every 8th frame, DIS medium warp in between),
+and the week 5 best: YOLO11m-seg INT8 on every 3rd frame, with DIS ultrafast run only inside
+the mask's grown box (see [Making it leaner](#making-it-leaner-week-5)). The white outline is
+the DAVIS hand label. The graphs fill in as the clip plays, one line per panel:
 
-- **Accuracy** (top): IoU per frame. The keyframe line is a sawtooth. It snaps back to the big
-  model at each keyframe, then drifts until the next one.
-- **Compute per frame** (bottom left, log scale): flat 476 ms for the big model, flat 35 ms
-  for the small one, and for keyframe + flow a 476 ms spike every 8th frame with 38 ms
-  (flow 37 + warp 1.3) in between. The warped frames alone already cost more than the small
-  model.
-- **Total compute so far** (bottom right): over this 100-frame clip, 47.6 s for the big
-  model, 9.5 s for keyframe + flow, 3.5 s for the small model.
+- **Accuracy** (top): IoU per frame. Week 2's line is a deep sawtooth: it snaps back at each
+  keyframe, then drifts for 7 frames. The new best refreshes every 3rd frame, so its dips are
+  short and shallow. On parkour it averages 0.81 vs week 2's 0.69 (big model 0.87).
+- **Compute per frame** (bottom left, log scale): flat 476 ms for the big model and 35 ms for
+  the small one. Week 2 spikes to 476 ms every 8th frame and costs 38 ms in between (flow 37 +
+  warp 1.3), more than the small model. The new best spikes to only 145 ms (m INT8) and costs
+  1.6 ms in between.
+- **Total compute so far** (bottom right): over this 100-frame clip, 47.6 s for the big model,
+  9.5 s for week 2, 5.0 s for the new best, 3.5 s for the small model.
 
 Compute is the cost model used throughout this README (calls x median ms per call on the
-4-core CPU, `docs/bench/bench.json`), not wall-clock time of the render. Memory isn't
+4-core CPU: `docs/bench/bench.json`, and for the new best its measured keyframe and cheap-path
+medians from `docs/lean/summary.csv`), not wall-clock time of the render. Memory isn't
 graphed because it barely moves per strategy; see [Efficiency](#efficiency-measured-no-estimates).
 Full video with `tennis` and `stroller` too: [`docs/video/keyframe.mp4`](docs/video/keyframe.mp4).
 Rendered from cached masks by `scripts/render_video.py`, which takes any strategy config (see
@@ -223,7 +226,7 @@ python scripts/bench_pipeline.py micro data/DAVIS/JPEGImages/480p/dance-twirl   
 python scripts/week4.py eval && python scripts/plot_week4.py
 python scripts/failures.py data/DAVIS
 python scripts/bench_pipeline.py e2e data/DAVIS/JPEGImages/480p/dance-twirl --seconds 15
-python scripts/render_video.py --seq parkour tennis stroller --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif --gif-width 900
+python scripts/render_video.py --seq parkour tennis stroller --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif --gif-width 1100 --gif-fps 8
 pytest -q
 ```
 
@@ -409,7 +412,8 @@ since the keyframe:
 ![Soccer ball](docs/video/soccerball.gif)
 
 `soccerball` at half speed ([mp4](docs/video/soccerball.mp4)): the small model loses the ball
-for long stretches, while keyframe + flow carries the big model's mask through them.
+for long stretches, while both keyframe setups carry the keyframe model's mask through them
+(week 2 0.676, new best 0.694, small model 0.558).
 
 | bucket | frames | hold-last | warp chained | warp straight | small model |
 |---|---|---|---|---|---|
@@ -431,14 +435,16 @@ warping beats the small model.
 `scripts/render_video.py` replays strategies from the mask caches through the same
 call-counting Oracle as the evaluation, so the video shows exactly what was scored. No model
 runs; only DIS flow is computed (seconds per clip). Needs the caches from
-`cache_davis.py` for the clips you name. Output: an H.264 mp4, an optional GIF preview, and a
+`cache_davis.py` for the clips you name, plus `cache_ort.py` with
+`weights/yolo11m-seg_384x640_int8.onnx` for the default new-best panel (`--target ball` for
+`soccerball`). Output: an H.264 mp4, an optional GIF preview, and a
 `.json` with each panel's mean IoU, ms/frame, ms/frame split by call type, and worst-frame ms per clip.
 
 ```bash
 python scripts/render_video.py --seq parkour tennis stroller \
-    --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif --gif-width 900
+    --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif --gif-width 1100 --gif-fps 8
 python scripts/render_video.py --davis data/DAVIS_ball --cache-root runs/davis_ball --seq soccerball \
-    --gt all --out docs/video/soccerball.mp4 --gif docs/video/soccerball.gif --gif-width 900
+    --gt all --out docs/video/soccerball.mp4 --gif docs/video/soccerball.gif --gif-width 1100 --gif-fps 8
 ```
 
 Panels are strategy specs, `NAME [key=value ...] [flow=PRESET[@scale]] [label='...']`, so a
@@ -453,8 +459,18 @@ python scripts/render_video.py --seq parkour \
     --panel "hold_last n=8 label='Big every 8th, no warp'"
 ```
 
-Up to four panels get their own palette color. ms/frame in the headers comes from
-`--bench` (default `docs/bench/bench.json`), the same cost model as the tables above.
+Per-panel options: `cache=NAME` takes keyframes from `runs/davis/<seq>/NAME.npz` instead of
+the big model, `key_ms=` bills each keyframe call at that cost, `cheap_ms=` bills each
+non-key frame at a flat measured cost (for strategies timed end to end, like
+`keyframe_lab.lean:LeanChained`), and `short=` sets the legend name. The default fourth panel is
+
+```
+keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True
+    cache=yolo11m-seg_384x640_int8@cpu key_ms=144.8 cheap_ms=1.58
+```
+
+Up to four panels get their own palette color. Other costs come from `--bench` (default
+`docs/bench/bench.json`), the same cost model as the tables above.
 
 ## Efficiency (measured, no estimates)
 
