@@ -5,8 +5,10 @@ evaluation uses, so what you see is exactly what was scored. No model runs here:
 small model masks come from the caches written by scripts/cache_davis.py. Flow is computed
 on the fly (DIS on CPU, a few seconds per clip).
 
-Underneath, one IoU-vs-DAVIS-labels graph is drawn up to the current frame, one line per
-panel, with grey ticks where the keyframe panel ran the big model.
+Underneath, three graphs fill in as the clip plays, one line per panel: IoU vs DAVIS labels
+(full width), then compute per frame (ms, log scale, so keyframe spikes show) and total
+compute so far (s). Compute is the cost model: the calls the strategy made for that frame
+times the median ms per call from --bench. Grey ticks mark the keyframe panel's keyframes.
 
 Panels are strategy specs, so any config can be plugged in without touching this file:
 
@@ -83,7 +85,13 @@ class Panel:
     masks: list = field(default_factory=list)
     infos: list = field(default_factory=list)
     ious: list = field(default_factory=list)
+    frame_ms: list = field(default_factory=list)  # cost-model ms spent on each frame
+    breakdown: dict = field(default_factory=dict)  # avg ms/frame per call type
     ms_per_frame: float = 0.0
+
+    @property
+    def short(self) -> str:
+        return self.label.split(" (")[0]
 
 
 def parse_spec(spec: str):
@@ -121,7 +129,12 @@ def load_clip(davis, cache_root, seq, gt_mode):
     return frames, heavy, tiny, gt, heavy.meta.fps
 
 
+CALLS = (("heavy", "big"), ("tiny", "small"), ("flow", "flow"), ("warp", "warp"), ("refine", "refiner"))
+
+
 def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict):
+    """Replay each spec. Per-frame compute is the cost model applied to the calls the
+    strategy made between two yields, i.e. the calls it needed to produce that frame."""
     stores: dict[str, strategies.FlowStore] = {}
     panels = []
     for i, spec in enumerate(specs):
@@ -132,15 +145,23 @@ def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict):
                 preset, _, scale = flow.partition("@")
                 stores[flow] = strategies.FlowStore(frames, DISFlow(preset, float(scale or 1)))
             store = stores[flow]
+        flow_ms = bench.get("flow_ms", {}).get(flow, store.median_ms if store else 0.0)
+        c = CostModel(cost.heavy_ms, cost.tiny_ms, flow_ms, cost.warp_ms, cost.refine_ms)
+        unit = {"heavy": c.heavy_ms, "tiny": c.tiny_ms, "flow": c.flow_ms, "warp": c.warp_ms, "refine": c.refine_ms}
         oracle = strategies.Oracle(heavy.masks, tiny.masks, frames, store)
         p = Panel(spec, label, flow, strat, SERIES[i % len(SERIES)])
+        prev = c.total_ms(oracle.counts)
         for t, (m, info) in enumerate(strat.run(oracle)):
             p.masks.append(m)
             p.infos.append(info)
             p.ious.append(np.nan if m is None else iou(m, gt[t]))
-        flow_ms = bench.get("flow_ms", {}).get(flow, store.median_ms if store else 0.0)
-        c = CostModel(cost.heavy_ms, cost.tiny_ms, flow_ms, cost.warp_ms, cost.refine_ms)
-        p.ms_per_frame = c.total_ms(oracle.counts) / len(frames)
+            now = c.total_ms(oracle.counts)
+            p.frame_ms.append(now - prev)
+            prev = now
+        T = len(frames)
+        p.ms_per_frame = c.total_ms(oracle.counts) / T
+        p.breakdown = {name: getattr(oracle.counts, k) * unit[k] / T for k, name in CALLS
+                       if getattr(oracle.counts, k)}
         panels.append(p)
     return panels
 
@@ -180,77 +201,106 @@ def keyframes(panels):
     return out
 
 
-def compose(t, frames, gt, panels, seq, fonts, pw, graph_h, speed, keys):
-    h0, w0 = frames.shape[1:3]
-    ph = int(round(pw * h0 / w0))
-    head = 44
-    ticks = next(iter(keys.values()), None)
-    W = pw * len(panels)
-    H = head + ph + graph_h + 26
-    canvas = np.zeros((H, W, 3), np.uint8)
-    canvas[:] = bgr(SURFACE)
-    for i, p in enumerate(panels):
-        img = overlay(frames[t], p.masks[t], p.color, gt[t])
-        canvas[head:head + ph, i * pw:(i + 1) * pw] = cv2.resize(img, (pw, ph), interpolation=cv2.INTER_AREA)
-        cv2.rectangle(canvas, (i * pw + 10, 12), (i * pw + 22, 24), bgr(p.color), -1)
-    # graph
-    gx0, gx1 = 44, W - 16
-    gy0, gy1 = head + ph + 40, head + ph + graph_h - 8
-    T = len(frames)
+GRAPH_H = 170  # each graph row
+
+
+def _plot(canvas, texts, fonts, box, title, series, t, T, ymax, yfmt, log=False, ticks=None, ylabels=()):
+    """One live line chart in `box` = (x0, y0, x1, y1): title + per-series current value on
+    top, recessive grid, lines drawn up to frame t, a dot on the current value, a cursor."""
+    x0, y0, x1, y1 = box
+    gx0, gx1, gy0, gy1 = x0 + 44, x1 - 16, y0 + 42, y1 - 10
+    if log:
+        lo, hi = np.log10(1.0), np.log10(ymax)
+        Y = lambda v: int(gy1 - (np.log10(max(v, 1.0)) - lo) / (hi - lo) * (gy1 - gy0))  # noqa: E731
+    else:
+        Y = lambda v: int(gy1 - min(v / ymax, 1.0) * (gy1 - gy0))  # noqa: E731
     X = lambda k: int(gx0 + k * (gx1 - gx0) / max(T - 1, 1))  # noqa: E731
-    Y = lambda v: int(gy1 - v * (gy1 - gy0))  # noqa: E731
-    for v in (0, 0.25, 0.5, 0.75, 1.0):
+    for v in ylabels:
         cv2.line(canvas, (gx0, Y(v)), (gx1, Y(v)), bgr(GRID), 1)
+        texts.append(((x0 + 6, Y(v) - 7), yfmt(v), fonts.small, TEXT2))
     if ticks:
         for k in range(t + 1):
             if ticks[k]:
                 cv2.line(canvas, (X(k), gy1), (X(k), gy1 + 6), bgr(TEXT2), 1)
     cv2.line(canvas, (X(t), gy0 - 4), (X(t), gy1), bgr(TEXT2), 1)
-    for p in panels:
-        pts = [(X(k), Y(v)) for k, v in enumerate(p.ious[:t + 1]) if v == v]
+    texts.append(((gx0, y0 + 6), title, fonts.body, TEXT))
+    lx = gx0
+    for color, vals, label, cur in series:
+        pts = [(X(k), Y(v)) for k, v in enumerate(vals[:t + 1]) if v == v]
         if len(pts) > 1:
             cv2.polylines(canvas, [np.array(pts, np.int32)], False, bgr(SURFACE), 4, cv2.LINE_AA)  # 2px ring
-            cv2.polylines(canvas, [np.array(pts, np.int32)], False, bgr(p.color), 2, cv2.LINE_AA)
+            cv2.polylines(canvas, [np.array(pts, np.int32)], False, bgr(color), 2, cv2.LINE_AA)
         if pts:
-            cv2.circle(canvas, pts[-1], 4, bgr(p.color), -1, cv2.LINE_AA)
+            cv2.circle(canvas, pts[-1], 4, bgr(color), -1, cv2.LINE_AA)
+        txt = f"{label}: {cur}"
+        cv2.rectangle(canvas, (lx, y0 + 27), (lx + 10, y0 + 37), bgr(color), -1)
+        texts.append(((lx + 15, y0 + 24), txt, fonts.small, TEXT))
+        lx += int(fonts.small.getlength(txt)) + 32
+
+
+def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys):
+    h0, w0 = frames.shape[1:3]
+    ph = int(round(pw * h0 / w0))
+    head = 44
+    ticks = next(iter(keys.values()), None)
+    W = pw * len(panels)
+    H = head + ph + 2 * GRAPH_H + 26
+    T = len(frames)
+    canvas = np.zeros((H, W, 3), np.uint8)
+    canvas[:] = bgr(SURFACE)
+    texts = []
+    big = next((p.ms_per_frame for p in panels if isinstance(p.strategy, strategies.HeavyEveryFrame)), None)
+    for i, p in enumerate(panels):
+        x = i * pw
+        img = overlay(frames[t], p.masks[t], p.color, gt[t])
+        canvas[head:head + ph, x:x + pw] = cv2.resize(img, (pw, ph), interpolation=cv2.INTER_AREA)
+        cv2.rectangle(canvas, (x + 10, 12), (x + 22, 24), bgr(p.color), -1)
+        texts.append(((x + 28, 8), p.label, fonts.title, TEXT))
+        parts = " + ".join(f"{k} {v:.0f}" for k, v in p.breakdown.items()) if len(p.breakdown) > 1 else ""
+        sub = f"avg {p.ms_per_frame:.0f} ms/frame" + (f" = {parts}" if parts else "")
+        if big and p.ms_per_frame < big * 0.99:
+            sub += f"  ·  {big / p.ms_per_frame:.1f}x cheaper than big"
+        texts.append(((x + 10, 27), sub, fonts.small, TEXT2))
+        if id(p) in keys:
+            sk = p.infos[t].get("since_key")
+            tag = "KEYFRAME: big model ran" if keys[id(p)][t] else \
+                "waiting for first big-model result" if sk is None else f"{sk} frames since keyframe"
+            tw = int(fonts.small.getlength(tag))
+            cv2.rectangle(canvas, (x + 8, head + 8), (x + 16 + tw, head + 26), bgr(SURFACE), -1)
+            texts.append(((x + 12, head + 10), tag, fonts.small, TEXT))
+
+    def mean_so_far(v):
+        seen = [q for q in v[:t + 1] if q == q]
+        return np.mean(seen) if seen else np.nan
+
+    # row 1: accuracy, full width
+    y = head + ph
+    fmt_iou = lambda v: "—" if v != v else f"{v:.2f}"  # noqa: E731
+    _plot(canvas, texts, fonts, (0, y, W, y + GRAPH_H),
+          "Accuracy: IoU vs DAVIS hand labels, per frame (white outline above = label)",
+          [(p.color, p.ious, p.short, f"{fmt_iou(p.ious[t])} (mean {fmt_iou(mean_so_far(p.ious))})") for p in panels],
+          t, T, 1.0, lambda v: f"{v:.1f}", ticks=ticks, ylabels=(0, 0.25, 0.5, 0.75, 1.0))
+    # row 2: resources, two charts side by side (different units, so never one dual-axis chart)
+    y += GRAPH_H
+    cum = [np.cumsum(p.frame_ms) / 1000 for p in panels]
+    cmax = max(float(c[-1]) for c in cum) * 1.05
+    top = max(max(p.frame_ms) for p in panels)
+    _plot(canvas, texts, fonts, (0, y, W // 2, y + GRAPH_H), "Compute per frame, ms (log scale)",
+          [(p.color, p.frame_ms, p.short, f"{p.frame_ms[t]:.0f}") for p in panels],
+          t, T, max(1000.0, top * 1.1), lambda v: f"{v:g}", log=True, ticks=ticks, ylabels=(1, 10, 100, 1000))
+    step = 10 ** np.floor(np.log10(cmax / 2))
+    _plot(canvas, texts, fonts, (W // 2, y, W, y + GRAPH_H), "Total compute so far, seconds",
+          [(p.color, list(c), p.short, f"{c[t]:.1f} s") for p, c in zip(panels, cum)],
+          t, T, cmax, lambda v: f"{v:g}", ticks=ticks, ylabels=tuple(np.arange(0, cmax, step * (2 if cmax / step > 6 else 1))))
+    cv2.line(canvas, (W // 2, y + 8), (W // 2, y + GRAPH_H - 8), bgr(GRID), 1)
 
     im = Image.fromarray(canvas[..., ::-1])
     d = ImageDraw.Draw(im)
-    big = next((p.ms_per_frame for p in panels if p.ms_per_frame > 0 and isinstance(p.strategy, strategies.HeavyEveryFrame)),
-               None)
-    for i, p in enumerate(panels):
-        x = i * pw
-        d.text((x + 28, 8), p.label, font=fonts.title, fill=TEXT)
-        sub = f"{p.ms_per_frame:.0f} ms/frame compute"
-        if big and p.ms_per_frame:
-            sub += f"  ·  {big / p.ms_per_frame:.1f}x cheaper than big" if p.ms_per_frame < big * 0.99 else ""
-        d.text((x + 10, 27), sub, font=fonts.small, fill=TEXT2)
-        info = p.infos[t]
-        if id(p) in keys:
-            sk = info.get("since_key")
-            tag = "KEYFRAME: big model ran" if keys[id(p)][t] else \
-                "waiting for first big-model result" if sk is None else f"{sk} frames since keyframe"
-            tw = d.textlength(tag, font=fonts.small)
-            d.rectangle((x + 8, head + 8, x + 16 + tw, head + 26), fill=SURFACE)
-            d.text((x + 12, head + 10), tag, font=fonts.small, fill=TEXT)
-    # graph labels + legend
-    for v in (0, 0.5, 1.0):
-        d.text((8, Y(v) - 7), f"{v:.1f}", font=fonts.small, fill=TEXT2)
-    d.text((gx0, head + ph + 8), f"IoU vs DAVIS hand labels, per frame   (white outline above = label)", font=fonts.body,
-           fill=TEXT)
-    lx = gx0
-    ly = head + ph + 24
-    for p in panels:
-        v = p.ious[t]
-        seen = [q for q in p.ious[:t + 1] if q == q]
-        txt = f"{p.label.split(' (')[0]}: {'—' if v != v else f'{v:.2f}'}  (mean {np.mean(seen):.2f})" if seen else \
-            f"{p.label.split(' (')[0]}: —"
-        d.rectangle((lx, ly + 3, lx + 10, ly + 13), fill=p.color)
-        d.text((lx + 15, ly), txt, font=fonts.small, fill=TEXT)
-        lx += int(d.textlength(txt, font=fonts.small)) + 34
+    for xy, txt, font, fill in texts:
+        d.text(xy, txt, font=font, fill=fill)
     foot = f"DAVIS 2017 '{seq}'  ·  frame {t + 1}/{T}  ·  {speed:g}x speed  ·  " \
-           f"ms/frame from the cost model (4-core CPU), grey ticks = keyframes"
-    d.text((gx0, H - 20), foot, font=fonts.small, fill=TEXT2)
+           f"compute = calls x median ms per call on a 4-core CPU (docs/bench)  ·  grey ticks = keyframes"
+    d.text((44, H - 20), foot, font=fonts.small, fill=TEXT2)
     return np.asarray(im)[..., ::-1].copy()
 
 
@@ -304,14 +354,14 @@ def main():
         clip_dir = tmp / f"{si:02d}_{seq}"
         clip_dir.mkdir()
         n = 0
-        first = compose(0, frames, gt, panels, seq, fonts, a.panel_width, 210, a.speed, keys)
+        first = compose(0, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys)
         card = title_card(first.shape, [f"DAVIS 2017: {seq}", f"{len(frames)} frames at {fps:g} fps, shown at {a.speed:g}x",
                                          "white outline = DAVIS hand label, colored fill = each method's mask"], fonts)
         for _ in range(int(out_fps * 1.2)):
             cv2.imwrite(str(clip_dir / f"{n:05d}.png"), card)
             n += 1
         for t in range(len(frames)):
-            img = first if t == 0 else compose(t, frames, gt, panels, seq, fonts, a.panel_width, 210, a.speed, keys)
+            img = first if t == 0 else compose(t, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys)
             cv2.imwrite(str(clip_dir / f"{n:05d}.png"), img)
             n += 1
         for _ in range(int(out_fps * 1.5)):  # hold the finished graph
@@ -324,7 +374,9 @@ def main():
         if seq in gif_seqs:
             gif_files.append(seg)
         row = {"seq": seq, **{p.label: {"mean_iou": round(float(np.nanmean(p.ious)), 3),
-                                        "ms_per_frame": round(p.ms_per_frame, 1)} for p in panels}}
+                                        "ms_per_frame": round(p.ms_per_frame, 1),
+                                        "ms_per_frame_by_call": {k: round(v, 1) for k, v in p.breakdown.items()},
+                                        "max_frame_ms": round(max(p.frame_ms), 1)} for p in panels}}
         summary.append(row)
         print(json.dumps(row), flush=True)
 
