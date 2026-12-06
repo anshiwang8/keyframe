@@ -1,0 +1,22 @@
+[project]
+name = "keyframe-lab"
+version = "0.1.0"
+description = "Run a slow, accurate segmentation model only on keyframes and flow-warp its masks in between."
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "opencv-python>=4.9",
+  "torch>=2.2",
+  "ultralytics>=8.3",
+  "pandas>=2.0",
+  "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["keyframe_lab"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

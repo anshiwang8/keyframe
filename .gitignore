@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pt
+weights/
+data/*
+!data/README.md
+runs/
+*.egg-info/
+.pytest_cache/
