@@ -15,9 +15,21 @@ torch threads = 4, 854x480 DAVIS frames, imgsz 640. Nothing is estimated. The ta
 
 DAVIS `parkour` at half speed. Left to right: the big model on every frame, the small model on
 every frame, and the big model every 8th frame with its mask warped by DIS flow in between.
-The white outline is the DAVIS hand label. The graph fills in as the clip plays, one line per
-panel, with a grey tick at each keyframe. The keyframe line's sawtooth is the whole story:
-it snaps back to the big model's accuracy at each keyframe, then drifts until the next one.
+The white outline is the DAVIS hand label. The graphs fill in as the clip plays, one line per
+panel:
+
+- **Accuracy** (top): IoU per frame. The keyframe line is a sawtooth. It snaps back to the big
+  model at each keyframe, then drifts until the next one.
+- **Compute per frame** (bottom left, log scale): flat 476 ms for the big model, flat 35 ms
+  for the small one, and for keyframe + flow a 476 ms spike every 8th frame with 38 ms
+  (flow 37 + warp 1.3) in between. The warped frames alone already cost more than the small
+  model.
+- **Total compute so far** (bottom right): over this 100-frame clip, 47.6 s for the big
+  model, 9.5 s for keyframe + flow, 3.5 s for the small model.
+
+Compute is the cost model used throughout this README (calls x median ms per call on the
+4-core CPU, `docs/bench/bench.json`), not wall-clock time of the render. Memory isn't
+graphed because it barely moves per strategy; see [Efficiency](#efficiency-measured-no-estimates).
 Full video with `tennis` and `stroller` too: [`docs/video/keyframe.mp4`](docs/video/keyframe.mp4).
 Rendered from cached masks by `scripts/render_video.py`, which takes any strategy config (see
 [Render the video](#render-the-video)).
@@ -74,7 +86,7 @@ scripts/
   davis_spot_check.py contact sheet: DAVIS person GT vs heavy model, per sequence
   run_latency.py      week 3: latency sweep
   live.py             week 3: three-panel demo with graphs (webcam, video, or DAVIS replay)
-  render_video.py     README video: strategy panels + IoU graph drawn as the clip plays, from caches
+  render_video.py     README video: strategy panels + live IoU and compute graphs, from caches
   week4.py            week 4: build data, train refiner + trigger, evaluate on DAVIS val
   plot_week4.py       week 4 charts + trigger-vs-every-N headline
   failures.py         week 4 failure breakdown + soccer ball
@@ -325,7 +337,7 @@ warping beats the small model.
 call-counting Oracle as the evaluation, so the video shows exactly what was scored. No model
 runs; only DIS flow is computed (seconds per clip). Needs the caches from
 `cache_davis.py` for the clips you name. Output: an H.264 mp4, an optional GIF preview, and a
-`.json` with each panel's mean IoU and ms/frame per clip.
+`.json` with each panel's mean IoU, ms/frame, ms/frame split by call type, and worst-frame ms per clip.
 
 ```bash
 python scripts/render_video.py --seq parkour tennis stroller \
