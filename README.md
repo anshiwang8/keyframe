@@ -11,6 +11,17 @@ torch threads = 4, 854x480 DAVIS frames, imgsz 640. Nothing is estimated. The ta
 
 ## Results in one screen
 
+![Masks moving, with per-frame IoU](docs/video/keyframe.gif)
+
+DAVIS `parkour` at half speed. Left to right: the big model on every frame, the small model on
+every frame, and the big model every 8th frame with its mask warped by DIS flow in between.
+The white outline is the DAVIS hand label. The graph fills in as the clip plays, one line per
+panel, with a grey tick at each keyframe. The keyframe line's sawtooth is the whole story:
+it snaps back to the big model's accuracy at each keyframe, then drifts until the next one.
+Full video with `tennis` and `stroller` too: [`docs/video/keyframe.mp4`](docs/video/keyframe.mp4).
+Rendered from cached masks by `scripts/render_video.py`, which takes any strategy config (see
+[Render the video](#render-the-video)).
+
 On 36 DAVIS 2017 clips with people, scored against DAVIS's hand-drawn masks:
 
 - **The small model wins on this CPU.** YOLO11n-seg every frame gets 0.754 IoU at 34.5 ms/frame.
@@ -63,6 +74,7 @@ scripts/
   davis_spot_check.py contact sheet: DAVIS person GT vs heavy model, per sequence
   run_latency.py      week 3: latency sweep
   live.py             week 3: three-panel demo with graphs (webcam, video, or DAVIS replay)
+  render_video.py     README video: strategy panels + IoU graph drawn as the clip plays, from caches
   week4.py            week 4: build data, train refiner + trigger, evaluate on DAVIS val
   plot_week4.py       week 4 charts + trigger-vs-every-N headline
   failures.py         week 4 failure breakdown + soccer ball
@@ -71,6 +83,7 @@ scripts/
   run_accel.py        heavy model on iGPU/NPU in a worker, flow + catch-up on CPU; per-frame logs
   cache_masks.py, run_baselines.py, plot_pareto.py, spot_check.py   week 1 (single video)
 docs/week1..4, docs/bench   charts and the CSV/JSON behind every table here
+docs/video                  README videos (mp4 + GIF) and the per-clip numbers behind them
 ```
 
 ## Setup
@@ -103,6 +116,7 @@ python scripts/bench_pipeline.py micro data/DAVIS/JPEGImages/480p/dance-twirl   
 python scripts/week4.py eval && python scripts/plot_week4.py
 python scripts/failures.py data/DAVIS
 python scripts/bench_pipeline.py e2e data/DAVIS/JPEGImages/480p/dance-twirl --seconds 15
+python scripts/render_video.py --seq parkour tennis stroller --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif --gif-width 900
 pytest -q
 ```
 
@@ -218,7 +232,8 @@ warping. Past d ≈ 15, the long chain of warps drifts more than a single straig
 (1) the big model alone, showing each result when it lands, (2) the small model every frame,
 (3) big model + DIS catch-up. All three share one big-model thread.
 
-![Demo frame](docs/week3/demo_frame.jpg)
+Still frame from the live demo: [`docs/week3/demo_frame.jpg`](docs/week3/demo_frame.jpg). The
+offline video at the top of this README shows the same idea without live latency.
 
 ```bash
 python scripts/live.py                                   # webcam, people
@@ -284,6 +299,11 @@ since the keyframe:
 
 ![Failures](docs/week4/failures.png)
 
+![Soccer ball](docs/video/soccerball.gif)
+
+`soccerball` at half speed ([mp4](docs/video/soccerball.mp4)): the small model loses the ball
+for long stretches, while keyframe + flow carries the big model's mask through them.
+
 | bucket | frames | hold-last | warp chained | warp straight | small model |
 |---|---|---|---|---|---|
 | normal | 1537 | 0.513 | 0.708 | 0.671 | 0.750 |
@@ -298,6 +318,36 @@ something, and straight warping can't add a person who walked in after the keyfr
 On the ball, the big model gets 0.828 IoU and the small model misses the ball completely in
 19 of 48 frames. That gap is what keyframing needs, and it's the one place here where
 warping beats the small model.
+
+## Render the video
+
+`scripts/render_video.py` replays strategies from the mask caches through the same
+call-counting Oracle as the evaluation, so the video shows exactly what was scored. No model
+runs; only DIS flow is computed (seconds per clip). Needs the caches from
+`cache_davis.py` for the clips you name. Output: an H.264 mp4, an optional GIF preview, and a
+`.json` with each panel's mean IoU and ms/frame per clip.
+
+```bash
+python scripts/render_video.py --seq parkour tennis stroller \
+    --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif --gif-width 900
+python scripts/render_video.py --davis data/DAVIS_ball --cache-root runs/davis_ball --seq soccerball \
+    --gt all --out docs/video/soccerball.mp4 --gif docs/video/soccerball.gif --gif-width 900
+```
+
+Panels are strategy specs, `NAME [key=value ...] [flow=PRESET[@scale]] [label='...']`, so a
+new config plugs in without editing the script. NAME is `heavy`, `tiny`, `hold_last`,
+`warp_chained`, `warp_straight`, `late_hold_last`, `catchup_chained`, `catchup_straight`, or
+`module:Class` for any class with a `run(oracle)` method:
+
+```bash
+python scripts/render_video.py --seq parkour \
+    --panel "heavy" --panel "tiny" \
+    --panel "warp_chained n=8 flow=fast@0.5 label='Keyframe + cheap flow'" \
+    --panel "hold_last n=8 label='Big every 8th, no warp'"
+```
+
+Up to four panels get their own palette color. ms/frame in the headers comes from
+`--bench` (default `docs/bench/bench.json`), the same cost model as the tables above.
 
 ## Efficiency (measured, no estimates)
 
