@@ -31,6 +31,8 @@ class YoloPersonSegmenter:
         from ultralytics import YOLO
 
         self.name = weights.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".pt")
+        if imgsz != 640:  # cache files and cost-model keys carry the input size
+            self.name += f"@{imgsz}"
         self.model = YOLO(weights, task="segment")
         self.imgsz, self.conf = imgsz, conf
         self.cls = TARGETS[target]

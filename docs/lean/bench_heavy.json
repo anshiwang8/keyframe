@@ -1,0 +1,15 @@
+{
+  "machine": "x86_64 / Linux",
+  "threads": 4,
+  "clip": "data/DAVIS/JPEGImages/480p/dance-twirl",
+  "ms": {
+    "yolo11x-seg": 515.6599105002897,
+    "yolo11l-seg": 256.32085749975886,
+    "yolo11m-seg": 215.95380649978324,
+    "yolo11m-seg@384": 97.62710950053588,
+    "yolo11n-seg": 45.42300149978473,
+    "yolo11x-seg_384x640_int8@cpu": 216.01292800005467,
+    "yolo11l-seg_384x640_int8@cpu": 172.0548175003387,
+    "yolo11m-seg_384x640_int8@cpu": 144.8483234999003
+  }
+}
