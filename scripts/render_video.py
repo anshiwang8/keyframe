@@ -332,7 +332,7 @@ def main():
     ap.add_argument("--speed", type=float, default=0.5, help="playback speed vs the clip's 24 fps")
     ap.add_argument("--panel-width", type=int, default=480)
     ap.add_argument("--out", default="docs/video/keyframe.mp4")
-    ap.add_argument("--gif", help="also write a GIF preview here (README-friendly)")
+    ap.add_argument("--gif", help="also write a GIF preview here (README-friendly, no title cards)")
     ap.add_argument("--gif-width", type=int, default=960)
     ap.add_argument("--gif-fps", type=float, default=10)
     ap.add_argument("--gif-seqs", nargs="*", help="only these clips go in the GIF (default: the first)")
@@ -360,6 +360,7 @@ def main():
         for _ in range(int(out_fps * 1.2)):
             cv2.imwrite(str(clip_dir / f"{n:05d}.png"), card)
             n += 1
+        n_card = n
         for t in range(len(frames)):
             img = first if t == 0 else compose(t, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys)
             cv2.imwrite(str(clip_dir / f"{n:05d}.png"), img)
@@ -371,8 +372,12 @@ def main():
         ffmpeg(["-framerate", f"{out_fps:g}", "-i", str(clip_dir / "%05d.png"), "-c:v", "libx264", "-pix_fmt", "yuv420p",
                 "-crf", "22", "-preset", "slow", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", str(seg)])
         seg_files.append(seg)
-        if seq in gif_seqs:
-            gif_files.append(seg)
+        if seq in gif_seqs:  # GIF preview: same frames without the title card
+            gseg = tmp / f"{si:02d}_gif.mp4"
+            ffmpeg(["-framerate", f"{out_fps:g}", "-start_number", str(n_card), "-i", str(clip_dir / "%05d.png"),
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                    str(gseg)])
+            gif_files.append(gseg)
         row = {"seq": seq, **{p.label: {"mean_iou": round(float(np.nanmean(p.ious)), 3),
                                         "ms_per_frame": round(p.ms_per_frame, 1),
                                         "ms_per_frame_by_call": {k: round(v, 1) for k, v in p.breakdown.items()},
