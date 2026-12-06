@@ -1,0 +1,12 @@
+[
+  {"mode": "lean", "label": "big x every frame", "heavy": "weights/yolo11x-seg.pt", "n": 1},
+  {"mode": "tiny", "label": "small n every frame (reference only)"},
+  {"mode": "lean", "label": "old: x + DIS medium, N=4", "heavy": "weights/yolo11x-seg.pt", "n": 4, "flow": "medium@1"},
+  {"mode": "lean", "label": "x + ultrafast ROI, N=4", "heavy": "weights/yolo11x-seg.pt", "n": 4, "flow": "ultrafast@1+roi"},
+  {"mode": "lean", "label": "x INT8 + ultrafast ROI, N=4", "heavy": "weights/yolo11x-seg_384x640_int8.onnx", "n": 4, "flow": "ultrafast@1+roi"},
+  {"mode": "lean", "label": "x INT8 + ultrafast ROI, N=2", "heavy": "weights/yolo11x-seg_384x640_int8.onnx", "n": 2, "flow": "ultrafast@1+roi"},
+  {"mode": "lean", "label": "l INT8 + ultrafast ROI, N=4", "heavy": "weights/yolo11l-seg_384x640_int8.onnx", "n": 4, "flow": "ultrafast@1+roi"},
+  {"mode": "lean", "label": "m INT8 + ultrafast ROI, N=3", "heavy": "weights/yolo11m-seg_384x640_int8.onnx", "n": 3, "flow": "ultrafast@1+roi"},
+  {"mode": "lean", "label": "m@384 + ultrafast ROI, N=4", "heavy": "weights/yolo11m-seg.pt", "imgsz": 384, "n": 4, "flow": "ultrafast@1+roi"},
+  {"mode": "lean", "label": "x INT8 + ultrafast ROI + refiner, N=8", "heavy": "weights/yolo11x-seg_384x640_int8.onnx", "n": 8, "flow": "ultrafast@1+roi", "refiner": "models/refiner_lite.pt"}
+]
