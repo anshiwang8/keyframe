@@ -182,11 +182,42 @@ Windows 11, NPU driver 32.0.20102), one config at a time, on the same 36 DAVIS c
   week 5 config already beat the small model here (35.9 ms) before the NPU.
 - **Look-ahead vs live.** The async rows read the next keyframe ahead, so their masks are
   identical to the serial pipeline's, but each mask is ready about N frames + 40 ms late. That
-  is fine for recorded video, not for a camera. The live variant (no look-ahead; a keyframe
-  result lands ~1.2 frames late and is warped forward to the current frame) uses one core and
-  8 ms per frame, but every output is a warped mask and IoU drops to 0.732, below the small
-  model. For live use at 24 fps a simpler option is to block on keyframes: one NPU call fits
-  in a 41.7 ms frame, which gives the 0.762 row at keyframe latency close to the small model's.
+  is fine for recorded video, not for a camera. Live results are in the next table.
+
+### Live camera
+
+Frames are fed at camera rate (the clip's 24 fps, and 30 fps), no look-ahead, and every frame
+gets a mask as soon as possible. Latency is camera arrival to mask. Same 36 clips, one run at a
+time. "Blocking" waits for the NPU on keyframes (the serial pipeline, paced); "catch-up warp"
+never waits: a keyframe result lands 1 to 2 frames late and is warped forward to the current
+frame through the flows in between.
+
+| Live config | IoU | p10 | latency p50 / p95 @ 24 fps | latency p50 / p95 @ 30 fps | CPU cores | peak memory |
+|---|---|---|---|---|---|---|
+| Small (YOLO11n-seg, PyTorch) every frame | 0.756 | 0.605 | 35 / 61 ms | 79 / 325 ms (falls behind) | 8.4 | 1151 MB |
+| **NPU m INT8 288x512, every frame, blocking** | **0.771** | **0.641** | **28 / 33 ms** | **28 / 32 ms** | **1.0** | **1155 MB** |
+| NPU m INT8 288x512, N=2, blocking on keyframes | 0.761 | 0.635 | 27 / 33 ms | 26 / 34 ms | 0.8 | 1162 MB |
+| NPU m INT8 384x640, every frame, blocking | 0.781 | 0.646 | 39 / 60 ms | falls behind | 1.3 | 1191 MB |
+| NPU m INT8 384x640, N=2, blocking on keyframes | 0.772 | 0.635 | 36 / 46 ms | 38 / 48 ms | 0.9 | 1198 MB |
+| NPU 384x640, N=3, catch-up warp | 0.727 | 0.567 | 5 / 37 ms | 11 / 876 ms | 1.1 | 1199 MB |
+| NPU 288x512, N=2, catch-up warp | 0.740 | 0.602 | 5 / 26 ms | 11 / 485 ms | 0.9 | 1163 MB |
+| NPU 256x448, N=2, catch-up warp | 0.731 | 0.593 | 5 / 25 ms | 9 / 433 ms | 0.8 | 1128 MB |
+
+- **Live, the NPU beats the small model on accuracy, latency and CPU, and ties on memory.** The
+  big model at 288x512 on every frame, no warping at all: 0.771 vs 0.756 IoU, 28 vs 35 ms
+  median latency, 1 core vs 8, 1155 vs 1151 MB. It keeps up at 30 fps (p95 32 ms); the
+  small model through PyTorch doesn't (36 ms per frame, so its queue grows).
+- **The smaller input is what makes it work live.** One NPU call drops from 38 ms at 384x640
+  to 29 ms at 288x512 (23 ms at 256x448), now under the 33 ms frame budget. Accuracy every
+  frame goes 0.781 → 0.771 → 0.760.
+- **Catch-up warp doesn't close the gap.** Mean latency is tiny (5 ms) because no frame waits,
+  but every output is a mask warped from 1 to 2 frames back, so IoU stays at 0.73 to 0.74, below
+  the small model. At 30 fps it also gets latency spikes (p95 0.4 to 0.9 s): the catch-up warps
+  and the NPU worker's Python pre/post compete with the main loop, which then falls behind.
+- With the NPU fast enough to run every frame, keyframing only pays off live as a CPU/power
+  saving (N=2 blocking: 0.8 cores, 18 ms of work per frame, 0.761 IoU).
+
+All live rows: [`docs/npu/live.jsonl`](docs/npu/live.jsonl).
 
 **Getting the NPU to agree with the CPU.** Plain INT8 (week 5's export) runs on the NPU at
 ~33 ms but scores 0.728 IoU on DAVIS every frame vs 0.785 for the same file on the CPU: it
@@ -208,6 +239,9 @@ Reproduce (in the NPU venv, see [2b](#2b-npu-windows-ml-no-ryzen-ai-installer-ne
 python scripts\export_onnx.py --models m --imgsz 384 640 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl
 python scripts\cache_davis.py data\DAVIS --seqs <kept clips>          # x masks pick the GT people
 python scripts\run_npu_async.py data\DAVIS --spec '{"mode":"async","heavy":"weights/yolo11m-seg_384x640_int8_npu.onnx","device":"npu","n":3}'
+# live (camera-paced, latency logged): blocking = "sync", catch-up warp = "async" + "causal"
+python scripts\export_onnx.py --models m --imgsz 288 512 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl
+python scripts\run_npu_async.py data\DAVIS --spec '{"mode":"sync","pace_fps":30,"heavy":"weights/yolo11m-seg_288x512_int8_npu.onnx","device":"npu","n":1}'
 ```
 
 All rows: [`docs/npu/results.jsonl`](docs/npu/results.jsonl). `keyframe_lab/npu_async.py` has

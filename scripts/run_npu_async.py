@@ -42,16 +42,17 @@ def peak_mb():
     return getattr(mi, "peak_wset", mi.rss) / 2**20
 
 
-def paced(frames, fps):
-    """Live-camera feed: frame i is not available before i / fps seconds."""
-    if not fps:
-        yield from frames
-        return
+def paced(frames, fps, arrivals=None):
+    """Live-camera feed: frame i is not available before i / fps seconds. Appends each frame's
+    arrival time to `arrivals`, so latency = time its mask comes out - arrival."""
     t0 = time.perf_counter()
     for i, f in enumerate(frames):
-        dt = t0 + i / fps - time.perf_counter()
-        if dt > 0:
-            time.sleep(dt)
+        if fps:
+            dt = t0 + i / fps - time.perf_counter()
+            if dt > 0:
+                time.sleep(dt)
+        if arrivals is not None:
+            arrivals.append(t0 + i / fps if fps else time.perf_counter())
         yield f
 
 
@@ -133,7 +134,7 @@ def main():
         pipe.wait_ms.clear()
 
     proc = psutil.Process()
-    ious, wall, nframes, lags, steps = [], 0.0, 0, [], []
+    ious, wall, nframes, lags, steps, lat_ms = [], 0.0, 0, [], [], []
     cpu0 = sum(proc.cpu_times()[:2])
     for s in seqs:
         frames = load_frames(str(jpeg_dir(a.davis_root, s)))
@@ -141,7 +142,10 @@ def main():
         gt = person_gt(load_ids(a.davis_root, s), ref.masks, 0.5).mask
         outs = []
         t0 = time.perf_counter()
-        for mask, info in pipe.run(paced(frames, spec.get("pace_fps"))):
+        arr = []
+        for mask, info in pipe.run(paced(frames, spec.get("pace_fps"), arr)):
+            if spec.get("pace_fps"):
+                lat_ms.append((time.perf_counter() - arr[len(outs)]) * 1e3)
             outs.append(mask)
             if "ms" in info:
                 steps.append(info["ms"])
@@ -164,6 +168,11 @@ def main():
         res["wait_ms_mean"] = float(np.mean(pipe.wait_ms)) if pipe.wait_ms else 0.0
     if steps:  # per-frame time in the main loop (paced runs: work per frame, not throughput)
         res["step_ms_mean"], res["step_ms_p95"] = float(np.mean(steps)), float(np.percentile(steps, 95))
+    if lat_ms:  # live: frame arrival (camera time) to its mask
+        fps = spec["pace_fps"]
+        res |= {"latency_ms_p50": float(np.median(lat_ms)), "latency_ms_p95": float(np.percentile(lat_ms, 95)),
+                "latency_ms_max": float(np.max(lat_ms)),
+                "frac_over_frame_interval": float(np.mean(np.asarray(lat_ms) > 1000 / fps))}
     if lags:
         res["catchup_lag_frames_mean"] = float(np.mean(lags))
     pipe.close()
