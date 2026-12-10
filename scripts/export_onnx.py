@@ -7,8 +7,11 @@
     # pixels (480p letterboxes to 360 rows either way). Fixed shapes only; the NPU needs them.
     python scripts/export_onnx.py --models x l m --imgsz 384 640
 
-    # + INT8 QDQ copies for the NPU's INT8 path, calibrated on real frames
+    # + INT8 QDQ copies, calibrated on real frames (CPU)
     python scripts/export_onnx.py --models x l m --quantize --calib data/DAVIS/JPEGImages/480p/dance-twirl
+
+    # NPU-safe INT8 (per-channel, attention + proto upsample in float): weights/*_int8_npu.onnx
+    python scripts/export_onnx.py --models m --imgsz 384 640 --quantize --npu --calib data/DAVIS/JPEGImages/480p/dance-twirl
 
 Outputs go to --out (default weights/): yolo11x-seg.onnx, yolo11x-seg_384x640.onnx,
 yolo11x-seg_int8.onnx, ... Export needs ultralytics + torch (any env). Quantization uses AMD
@@ -85,10 +88,32 @@ def decode_tail(fp32: Path) -> list[str]:
             and (n.name.count("/") == 2 or n.name.startswith(pre + "dfl/"))]
 
 
-def quantize(fp32: Path, calib_src: str, n: int) -> Path:
-    dst = fp32.with_name(fp32.stem + "_int8.onnx")
+def npu_float_prefixes(fp32: Path) -> tuple[str, ...]:
+    """Blocks that the VitisAI NPU EP (Windows ML, X2 backend, driver 32.0.201) gets wrong in INT8,
+    found by comparing per-block outputs with ONNX Runtime CPU on the same QDQ model:
+    - the C2PSA attention block (model.10 in YOLO11): output correlation with CPU drops to 0.51 and
+      every later block inherits it; NPU masks lose ~0.06 DAVIS IoU (0.36 vs 0.68 on hard clips);
+    - the mask-prototype upsample (ConvTranspose): memtile overflow, protos output correlation 0.10.
+    Both are small (20x12 and 48x80 maps), so running them in float on the CPU costs ~2 ms."""
+    import onnx
+
+    g = onnx.load(str(fp32), load_external_data=False).graph
+    attn = sorted({n.name.split("/")[1] for n in g.node if "/attn/" in n.name and n.name.startswith("/model.")})
+    head = max(int(n.name.split("/")[1].split(".")[1]) for n in g.node if n.name.startswith("/model."))
+    return tuple(f"/{b}/" for b in attn) + (f"/model.{head}/proto/upsample/",)
+
+
+def quantize(fp32: Path, calib_src: str, n: int, float_prefixes=(), tag: str = "", per_channel: bool = False) -> Path:
+    """float_prefixes: node-name prefixes kept in float as well (e.g. "/model.23/proto/"); on the
+    NPU the INT8 EP only takes QDQ nodes, so those run on the CPU."""
+    import onnx
+
+    dst = fp32.with_name(fp32.stem + "_int8" + tag + ".onnx")
     reader = Calib(fp32, calib_src, n)
     exclude = decode_tail(fp32)
+    if float_prefixes:
+        g = onnx.load(str(fp32), load_external_data=False).graph
+        exclude += [nd.name for nd in g.node if nd.name.startswith(tuple(float_prefixes))]
     try:
         from quark.onnx import ModelQuantizer
     except ImportError:
@@ -123,7 +148,7 @@ def quantize(fp32: Path, calib_src: str, n: int) -> Path:
     pre = fp32.with_name(fp32.stem + "_pre.onnx")
     quant_pre_process(str(fp32), str(pre))
     quantize_static(str(pre), str(dst), R(), quant_format=QuantFormat.QDQ, activation_type=QuantType.QUInt8,
-                    weight_type=QuantType.QInt8, per_channel=False, nodes_to_exclude=exclude)
+                    weight_type=QuantType.QInt8, per_channel=per_channel, nodes_to_exclude=exclude)
     pre.unlink()
     print("quantized (onnxruntime QDQ U8S8; Quark not found)", dst)
     return dst
@@ -138,6 +163,9 @@ def main():
     p.add_argument("--quantize", action="store_true", help="also write an INT8 QDQ copy for the NPU")
     p.add_argument("--calib", help="clip or image folder for INT8 calibration (required with --quantize)")
     p.add_argument("--calib-n", type=int, default=100)
+    p.add_argument("--npu", action="store_true",
+                   help="NPU-safe INT8 (writes *_int8_npu.onnx): per-channel weights, and the attention block and "
+                        "proto upsample kept in float (see npu_float_prefixes). Plain INT8 loses accuracy on the NPU")
     a = p.parse_args()
     if a.quantize and not a.calib:
         p.error("--quantize needs --calib")
@@ -146,7 +174,10 @@ def main():
     for s in a.models:
         f = export(s, a.imgsz, out, a.opset)
         if a.quantize:
-            quantize(f, a.calib, a.calib_n)
+            if a.npu:
+                quantize(f, a.calib, a.calib_n, npu_float_prefixes(f), "_npu", per_channel=True)
+            else:
+                quantize(f, a.calib, a.calib_n)
 
 
 if __name__ == "__main__":
