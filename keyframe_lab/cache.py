@@ -37,7 +37,12 @@ def build_cache(
     segmenter, video: str, run_dir: Path, max_frames: int | None = None, long_side: int | None = None,
     log_every: int = 50,
 ) -> Path:
-    import torch
+    try:  # only for the metadata; ONNX-only envs (e.g. the NPU venv) have no torch
+        import torch
+
+        n_threads = torch.get_num_threads()
+    except ImportError:
+        n_threads = getattr(segmenter, "threads", None) or 0
 
     info = probe(video, max_frames, long_side)
     run_dir = Path(run_dir)
@@ -56,7 +61,7 @@ def build_cache(
 
     meta = CacheMeta(
         model=segmenter.name, video=str(video), fps=info.fps, width=first.shape[1], height=first.shape[0],
-        num_frames=len(masks), long_side=long_side, torch_threads=torch.get_num_threads(),
+        num_frames=len(masks), long_side=long_side, torch_threads=n_threads,
         machine=f"{platform.processor() or platform.machine()} / {platform.system()}",
     )
     out = cache_path(run_dir, segmenter.name)

@@ -8,7 +8,8 @@ kept small here: letterbox in cv2, one session.run, then numpy for the person ma
 Devices (ONNX Runtime execution providers):
   cpu  CPUExecutionProvider
   dml  DmlExecutionProvider, any DX12 GPU (Radeon 860M iGPU). `pip install onnxruntime-directml`.
-  npu  VitisAIExecutionProvider, XDNA 2 NPU via Ryzen AI Software (its own conda env).
+  npu  VitisAIExecutionProvider, XDNA 2 NPU: Ryzen AI Software's conda env, or the provider
+       Windows ML downloads (winml_eps.py; pip extra `npu`). Use `export_onnx.py --npu` models.
        FP32 model -> the EP compiles it to BF16. QDQ INT8 model (scripts/export_onnx.py
        --quantize) -> INT8 path. First session compiles and caches; that takes minutes.
 
@@ -63,21 +64,50 @@ def make_session(path: str, device: str, threads: int | None = None, cache_dir: 
         opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         providers = [("DmlExecutionProvider", {"device_id": 0}), "CPUExecutionProvider"]
     elif device == "npu":
-        if "VitisAIExecutionProvider" not in avail:
-            raise RuntimeError("VitisAIExecutionProvider missing: run inside the Ryzen AI Software conda env (see README)")
         cache_dir = str(Path(cache_dir or "runs/vitisai_cache").resolve())
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
         # Which ops landed on the NPU vs fell back to CPU; read it after the first run.
         os.environ.setdefault("XLNX_ONNX_EP_REPORT_FILE", str(Path(cache_dir) / f"{Path(path).stem}_report.json"))
         vai = {"cache_dir": cache_dir, "cache_key": Path(path).stem}
         if is_quantized(path):  # INT8 on STX/KRK: X2 backend, no xclbin
-            vai |= {"enable_cache_file_io_in_mem": "0", "target": "X2"}
+            vai |= {"enable_cache_file_io_in_mem": "0", "target": os.environ.get("KF_VAI_TARGET", "X2")}
+            vai["cache_key"] += "_" + vai["target"]
+        if "VitisAIExecutionProvider" not in avail:
+            # No Ryzen AI Software env: use the VitisAI EP that Windows ML downloads
+            # (pip install onnxruntime-windowsml wasdk-Microsoft.Windows.AI.MachineLearning[all]).
+            sess = _winml_npu_session(path, opts, vai)
+            if sess is not None:
+                return sess
+            raise RuntimeError("VitisAIExecutionProvider missing: use the Ryzen AI conda env or the Windows ML venv (see README)")
         providers = [("VitisAIExecutionProvider", vai), "CPUExecutionProvider"]
     else:
         raise ValueError(f"device must be one of {DEVICES}")
     names = [p if isinstance(p, str) else p[0] for p in providers]
     popts = [{} if isinstance(p, str) else p[1] for p in providers]
     return ort.InferenceSession(path, opts, providers=names, provider_options=popts)
+
+
+def _winml_npu_session(path: str, opts, vai: dict):
+    """VitisAI EP as a Windows ML plugin EP (ORT >= 1.23). None if Windows ML isn't installed."""
+    import onnxruntime as ort
+
+    if not hasattr(ort, "get_ep_devices"):
+        return None
+    devs = [d for d in ort.get_ep_devices() if d.ep_name == "VitisAIExecutionProvider"]
+    if not devs:
+        try:
+            from .winml_eps import register_winml_eps
+
+            register_winml_eps()
+        except Exception as e:  # winui3 / wasdk packages missing, or no NPU EP in the catalog
+            print(f"[ort_seg] Windows ML EP registration failed: {e}")
+            return None
+        devs = [d for d in ort.get_ep_devices() if d.ep_name == "VitisAIExecutionProvider"]
+    devs = [d for d in devs if d.device.type == ort.OrtHardwareDeviceType.NPU] or devs
+    if not devs:
+        return None
+    opts.add_provider_for_devices(devs[:1], vai)
+    return ort.InferenceSession(path, opts)
 
 
 def letterbox(frame: np.ndarray, hw: tuple[int, int]):
