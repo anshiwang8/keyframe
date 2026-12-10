@@ -3,21 +3,72 @@
 Run an accurate person-segmentation model only on keyframes, move its mask along with optical
 flow (OpenCV DIS) in between, and measure exactly when that beats the alternatives. Same idea
 as frame generation in DLSS: an expensive render every few frames and cheap motion-based
-frames in between. Everything here runs on a CPU.
+frames in between. The flow and warping run on the CPU; the keyframe model runs on the CPU or,
+from week 6, on the laptop's NPU.
 
 Status: weeks 1 to 6 done. Weeks 1 to 5 were measured on a 4-core cloud x86 CPU (no GPU),
-854x480 DAVIS frames. Week 6 moved the keyframe model onto the laptop's NPU (Ryzen AI 7 350)
-and re-measured everything there: see [Keyframe model on the NPU](#keyframe-model-on-the-npu-week-6).
-Nothing is estimated.
+854x480 DAVIS frames. Week 6 moved the keyframe model onto the NPU of a Ryzen AI 7 350 laptop
+and re-measured everything there, recorded video and a live camera feed. Nothing is estimated.
+Power is not measured yet.
 
 ## Results in one screen
 
+On the laptop (Ryzen AI 7 350, XDNA 2 NPU), all 36 DAVIS 2017 clips with people (2,410
+frames), scored against DAVIS's hand-drawn masks. The keyframe model is YOLO11m-seg INT8 on the
+NPU; the reference is the small model (YOLO11n-seg) on every frame on the CPU.
+
+**Recorded video** (the next keyframe can be read ahead, so the NPU runs in parallel with the
+warps on the CPU):
+
+| Laptop, recorded video | IoU vs DAVIS | p10 IoU | ms/frame | CPU cores busy | peak memory |
+|---|---|---|---|---|---|
+| Small model every frame (reference) | 0.756 | 0.605 | 35.9 | 8.7 | 1154 MB |
+| Keyframe, m INT8 on CPU, N=3 (week 5 best) | 0.766 | 0.626 | 29.8 | 3.3 | 816 MB |
+| **Keyframe, m INT8 on NPU, N=3** | **0.762** | **0.623** | **14.7** | **2.5** | **1199 MB** |
+| Keyframe, m INT8 on NPU, N=2 | 0.772 | 0.635 | 20.5 | 1.9 | 1200 MB |
+
+**Live camera** (frames arrive at 24 or 30 fps, no look-ahead; latency is camera frame to mask):
+
+| Laptop, live | IoU | p10 | latency p50 / p95, 30 fps | CPU cores | peak memory |
+|---|---|---|---|---|---|
+| Small model every frame (reference) | 0.756 | 0.605 | 79 / 325 ms (falls behind; 35 / 61 at 24 fps) | 8.4 | 1151 MB |
+| **m INT8 on NPU at 288x512, every frame** | **0.771** | **0.641** | **28 / 32 ms** | **1.0** | **1155 MB** |
+| m INT8 on NPU at 288x512, keyframe every 2nd frame | 0.761 | 0.635 | 26 / 34 ms | 0.8 | 1162 MB |
+| m INT8 on NPU at 288x512, N=2, catch-up warp | 0.740 | 0.602 | 11 / 485 ms | 0.9 | 1163 MB |
+
+- **Recorded video: NPU keyframing beats the small model on speed and accuracy.** Every 3rd
+  frame: 14.7 vs 35.9 ms/frame (2.4x faster) at 0.762 vs 0.756 IoU, on about a quarter of the
+  CPU. Every 2nd frame buys +0.016 IoU and better bad frames for 20.5 ms.
+- **Live, the NPU is fast enough to skip keyframing.** YOLO11m on the NPU at 288x512 on every
+  frame scores 0.771 IoU at 28 ms median latency on one CPU core and keeps up at 30 fps (p95
+  32 ms). The small model needs 8 cores, has 35 ms latency at 24 fps, and falls behind at 30.
+- **Live keyframing now only saves CPU (and probably power).** A keyframe every 2nd frame
+  gives 0.761 IoU on 0.8 cores instead of 1.0. Whether that saves energy is the open question;
+  see [Energy](#efficiency-measured-no-estimates).
+- **Catch-up warp did not close the live gap.** Warping late keyframe results forward to the
+  current frame gives tiny median latency but 0.73 to 0.74 IoU, below the small model, and
+  latency spikes at 30 fps when the warps and the NPU worker's Python pre/post compete for the
+  main loop.
+
+Limits, stated plainly:
+
+- **Memory is a tie, not a win.** The NPU process peaks at 1.15 to 1.2 GB, the same as the small
+  model through PyTorch. The VitisAI runtime and its compiled model cost about 380 MB more than
+  the same pipeline on the CPU (816 MB).
+- **Power is not measured.** "Fewer cores busy" is a proxy, not joules.
+- **Offline vs live.** The 14.7 ms recorded-video number reads keyframes ahead. Live, without
+  look-ahead, keyframing at N=3 drops to 0.732 IoU, which is why the live winner is "NPU every
+  frame", not keyframing.
+- **One laptop, one task.** Person masks on DAVIS; the NPU needed two blocks kept in float to
+  match the CPU's accuracy (details in week 6).
+
 ![Masks moving, with per-frame IoU and compute](docs/video/keyframe.gif)
 
-DAVIS `parkour` at half speed. Left to right: the big model (YOLO11x-seg) on every frame, the
-small model (YOLO11n-seg) on every frame, and keyframe: YOLO11m-seg INT8 on every 3rd frame,
-with DIS ultrafast flow run only inside the mask's grown box in between. The white outline is
-the DAVIS hand label. The graphs fill in as the clip plays:
+The video shows the week 5 CPU config (cloud timings). DAVIS `parkour` at half speed. Left to
+right: the big model (YOLO11x-seg) on every frame, the small model (YOLO11n-seg) on every
+frame, and keyframe: YOLO11m-seg INT8 on every 3rd frame, with DIS ultrafast flow run only
+inside the mask's grown box in between. The white outline is the DAVIS hand label. The graphs
+fill in as the clip plays:
 
 - **Accuracy** (top): IoU per frame. Keyframe stays within a few points of the big model and
   dips briefly between keyframes. On parkour: big model 0.87, keyframe 0.81.
@@ -28,39 +79,28 @@ the DAVIS hand label. The graphs fill in as the clip plays:
 
 Full video with `tennis` and `stroller`: [`docs/video/keyframe.mp4`](docs/video/keyframe.mp4).
 Rendered from cached masks by `scripts/render_video.py` (see [Render the video](#render-the-video)).
-The video bills the big and small models from `docs/bench/bench.json` (476 and 34.5 ms), so its
-ratios differ a little from the table below, which uses week 5's own timings.
 
-On all 36 DAVIS 2017 clips with people, scored against DAVIS's hand-drawn masks:
+On the cloud CPU (weeks 1 to 5), against the big model:
 
-| | IoU vs DAVIS | p10 IoU | ms/frame (cost model) | ms/frame (measured) | p95 frame ms | peak memory |
-|---|---|---|---|---|---|---|
-| Big model (YOLO11x-seg) every frame | 0.802 | 0.671 | 516 | 487 | 523 | 1475 MB |
-| **Keyframe: m INT8 every 3rd + DIS ultrafast in ROI** | **0.763** | **0.625** | **50** | **51** | **149** | **335 MB** |
-| Small model (YOLO11n-seg) every frame, reference | 0.754 | 0.599 | 45 | 34 | 41 | 921 MB |
+| Cloud CPU | IoU vs DAVIS | p10 IoU | ms/frame (measured) | p95 frame ms | peak memory |
+|---|---|---|---|---|---|
+| Big model (YOLO11x-seg) every frame | 0.802 | 0.671 | 487 | 523 | 1475 MB |
+| Keyframe: m INT8 every 3rd + DIS ultrafast in ROI | 0.763 | 0.625 | 51 | 149 | 335 MB |
+| Small model (YOLO11n-seg) every frame | 0.754 | 0.599 | 34 | 41 | 921 MB |
 
-- **Keyframe gets within 0.04 IoU of the big model at a tenth of the compute and a quarter of
-  the memory.** It also beats the small model on accuracy, with better bad frames (p10 0.625
-  vs 0.599), and uses about a third of its memory because INT8 runs through ONNX Runtime
-  without PyTorch.
-- **The keyframe model is now the whole bill.** The cheap frames cost 1.6 ms. Restricting flow
-  to the mask's box made DIS ultrafast as accurate as full-frame DIS medium at a tenth of the
-  cost. Everything left is the 145 ms keyframe call.
-- **It still doesn't fit 30 fps on its own.** It averages 50 ms, and keyframe frames take about
-  150 ms. A live view needs the async catch-up path (week 3) or the keyframe model running in
-  parallel on the iGPU/NPU. The fastest config under 33 ms is m FP32 at 384 px, N=4: 0.724 IoU
-  at 26 ms.
-- **Where keyframing clearly wins: small, fast objects.** On DAVIS `soccerball` the small
-  model loses the ball in 19 of 48 frames (0.558). Keyframe gets 0.694 (video below in
-  [Week 4](#week-4-refiner-learned-trigger-failure-analysis)).
+Keyframe gets within 0.04 IoU of the big model at a tenth of the compute. Where keyframing
+clearly wins on accuracy is small, fast objects: on DAVIS `soccerball` the small model loses
+the ball in 19 of 48 frames (0.558), keyframe gets 0.694 (video in
+[Week 4](#week-4-refiner-learned-trigger-failure-analysis)).
 
 How it got here, in short: the first version (weeks 2 to 4: YOLO11x-seg every 4th to 8th
 frame, full-frame DIS medium) lost to the small model, because full-frame flow cost as much
 as the small model and the FP32 big model dominated the rest (0.770 IoU at 149 ms/frame for
 N=4). Warping still beat repeating the last mask (0.714 vs 0.530 at N=8), chained beat
-straight warping, catching up late results helped live (0.42 vs 0.28 IoU at 12 frames of
-delay), and neither a learned refiner nor a learned keyframe trigger paid for itself. Week 5
-cut both costs. Details per week below.
+straight warping, catching up late results helped (0.42 vs 0.28 IoU at 12 frames of delay),
+and neither a learned refiner nor a learned keyframe trigger paid for itself. Week 5 cut the
+flow and keyframe-model costs on the CPU. Week 6 moved the keyframe model to the NPU, which
+made it fast enough to run on every live frame. Details per week below.
 
 ## Making it leaner (week 5)
 
@@ -602,11 +642,10 @@ confidence is used. So the cheapest warped frame costs about 4 ms. The best-qual
 **Real-time check on this machine:** at 30 fps, only hold-last at N=16 and the async live
 pipeline's cheap path fit 33 ms. Even the small model alone (42.9 ms end to end) does not.
 
-**Energy:** not measured. The cloud VM has no power sensors. Column for the laptop:
-
-| strategy | J per second of video (laptop) |
-|---|---|
-| all of the above | run `bench_pipeline.py e2e --power ...` on the laptop to fill in |
+**Energy:** not measured yet, for any config. The cloud VM has no power sensors, and the
+week 6 laptop runs logged CPU cores busy but not watts. The open question is whether the NPU
+configs (live every frame vs keyframe every 2nd frame) and the small model differ in joules per
+second of video, not just in cores. The procedure is under [Run it on the laptop](#run-it-on-the-laptop).
 
 ## Run it on the laptop
 
@@ -726,9 +765,8 @@ whether `iou_mean` holds up as `latency_frames_mean` shrinks.
 Don't run this while another benchmark is running on the laptop: they share cores, memory
 bandwidth and the power budget, and both sets of numbers are wrong.
 
-| model @ device | heavy run ms p50 | catch-up frames | main loop ms p50 | CPU cores busy | IoU (DAVIS) | peak MB |
-|---|---|---|---|---|---|---|
-| fill from `runs/accel/summary.csv` on the laptop | | | | | | |
+Measured results for the NPU and iGPU are in [week 6](#keyframe-model-on-the-npu-week-6),
+which uses `scripts/run_npu_async.py` on all 36 clips rather than this single-clip sweep.
 
 ## Assumptions
 
