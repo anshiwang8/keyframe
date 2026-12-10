@@ -1,4 +1,6 @@
 .venv/
+.venv-*/
+original-*-signature.txt
 __pycache__/
 *.pt
 weights/

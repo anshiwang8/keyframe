@@ -17,6 +17,10 @@ dev = ["pytest>=8"]
 # heavy model via ONNX Runtime; on Windows swap onnxruntime for onnxruntime-directml (iGPU)
 # or use the Ryzen AI Software env (NPU), see README
 accel = ["onnx>=1.16", "onnxruntime>=1.18", "psutil>=5.9"]
+# NPU via Windows ML (Python 3.10-3.12); wasdk must match the installed Windows App Runtime
+npu = ["onnx>=1.16", "onnxruntime-windowsml>=1.23", "psutil>=5.9", "pandas",
+       "wasdk-Microsoft.Windows.AI.MachineLearning[all]>=1.8,<1.9",
+       "wasdk-Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap[all]>=1.8,<1.9"]
 
 [tool.setuptools]
 packages = ["keyframe_lab"]

@@ -1,0 +1,178 @@
+"""Real-model run of one pipeline over the 36 kept DAVIS person clips: wall-clock ms/frame,
+IoU vs DAVIS hand labels, peak memory, CPU use. No caches for the pipeline itself; the cached
+yolo11x-seg@640 masks are only used to pick which DAVIS objects are people (as in run_lean.py).
+
+    # NPU keyframes (Windows ML VitisAI EP, .venv-npu), DIS on CPU in parallel
+    python scripts/run_npu_async.py data/DAVIS --spec '{"mode":"async","heavy":"weights/yolo11m-seg_384x640_int8_fup.onnx","device":"npu","n":3}'
+    # live-camera variant (no look-ahead, late keyframes caught up through flows), frames paced
+    # at the clip's 24 fps; ms_per_frame is then camera-bound, step_ms_mean is the work per frame
+    python scripts/run_npu_async.py data/DAVIS --spec '{"mode":"async","causal":true,"pace_fps":24, ...}'
+    # references on the CPU
+    python scripts/run_npu_async.py data/DAVIS --spec '{"mode":"sync","heavy":"weights/yolo11m-seg_384x640_int8.onnx","device":"cpu","n":3}'
+    python scripts/run_npu_async.py data/DAVIS --spec '{"mode":"tiny"}'
+
+Frames of each clip are decoded into memory first, so ms/frame is pipeline work only, and every
+config processes the same 2,410 frames. One config per process (peak working set is per config).
+Run one at a time on an otherwise idle machine. Appends a JSON line to --out.
+"""
+import argparse
+import json
+import os
+import platform
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import psutil
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from keyframe_lab.cache import MaskCache  # noqa: E402
+from keyframe_lab.davis import jpeg_dir, load_ids, person_gt  # noqa: E402
+from keyframe_lab.masks import iou  # noqa: E402
+from keyframe_lab.video import load_frames  # noqa: E402
+
+REF = "yolo11x-seg"
+
+
+def peak_mb():
+    mi = psutil.Process().memory_info()
+    return getattr(mi, "peak_wset", mi.rss) / 2**20
+
+
+def paced(frames, fps):
+    """Live-camera feed: frame i is not available before i / fps seconds."""
+    if not fps:
+        yield from frames
+        return
+    t0 = time.perf_counter()
+    for i, f in enumerate(frames):
+        dt = t0 + i / fps - time.perf_counter()
+        if dt > 0:
+            time.sleep(dt)
+        yield f
+
+
+def build(spec, threads):
+    mode = spec["mode"]
+    if mode == "tiny":
+        import torch
+
+        from keyframe_lab.models import YoloPersonSegmenter
+
+        torch.set_num_threads(threads)
+        m = YoloPersonSegmenter(spec.get("weights", "weights/yolo11n-seg.pt"), imgsz=spec.get("imgsz", 640))
+
+        class Every:
+            def run(self, frames):
+                for f in frames:
+                    yield m(f).mask, {}
+
+            def close(self):
+                pass
+
+        return Every(), m
+    from keyframe_lab.ort_seg import OrtSegmenter
+
+    heavy = OrtSegmenter(spec["heavy"], spec.get("device", "cpu"), threads=spec.get("ort_threads", threads))
+    preset, _, scale = spec.get("flow", "ultrafast@1+roi").removesuffix("+roi").partition("@")
+    roi = spec.get("flow", "ultrafast@1+roi").endswith("+roi")
+    if mode == "sync":
+        from keyframe_lab.lean import LeanPipeline
+
+        p = LeanPipeline(heavy, spec.get("n", 3), preset, float(scale or 1), roi)
+
+        class Sync:
+            def run(self, frames):
+                p.t, p.k, p.soft, p.prev_g = -1, 0, None, None
+                for f in frames:
+                    yield p.step(f)
+
+            def close(self):
+                pass
+
+        return Sync(), heavy
+    if mode == "async":
+        from keyframe_lab.npu_async import AsyncKeyframePipeline
+
+        return AsyncKeyframePipeline(heavy, spec.get("n", 3), preset, float(scale or 1), roi,
+                                     causal=spec.get("causal", False)), heavy
+    raise ValueError(mode)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("davis_root")
+    p.add_argument("--spec", required=True)
+    p.add_argument("--seqs", nargs="*", help="default: the 36 kept clips in docs/week2/sequences.csv")
+    p.add_argument("--run-root", default="runs/davis")
+    p.add_argument("--threads", type=int, default=4, help="torch / ORT CPU threads (PR 7 used 4)")
+    p.add_argument("--out", default="runs/npu_async/results.jsonl")
+    a = p.parse_args()
+    spec = json.loads(a.spec)
+    if a.threads:
+        import cv2
+
+        cv2.setNumThreads(a.threads)
+    seqs = a.seqs
+    if not seqs:
+        import csv
+
+        seqs = [r["seq"] for r in csv.DictReader(open(ROOT / "docs/week2/sequences.csv")) if r["kept"] == "True"]
+
+    t_load = time.perf_counter()
+    pipe, model = build(spec, a.threads)
+    load_s = time.perf_counter() - t_load
+    warm = load_frames(str(jpeg_dir(a.davis_root, seqs[0])))[:8]
+    for _ in pipe.run(warm):
+        pass
+    if hasattr(pipe, "accel_ms"):
+        pipe.accel_ms.clear()
+        pipe.wait_ms.clear()
+
+    proc = psutil.Process()
+    ious, wall, nframes, lags, steps = [], 0.0, 0, [], []
+    cpu0 = sum(proc.cpu_times()[:2])
+    for s in seqs:
+        frames = load_frames(str(jpeg_dir(a.davis_root, s)))
+        ref = MaskCache.load(Path(a.run_root) / s / f"{REF}.npz")
+        gt = person_gt(load_ids(a.davis_root, s), ref.masks, 0.5).mask
+        outs = []
+        t0 = time.perf_counter()
+        for mask, info in pipe.run(paced(frames, spec.get("pace_fps"))):
+            outs.append(mask)
+            if "ms" in info:
+                steps.append(info["ms"])
+            if "lag" in info and info["lag"]:
+                lags.append(info["lag"])
+        wall += time.perf_counter() - t0
+        nframes += len(frames)
+        assert len(outs) == len(frames), (s, len(outs), len(frames))
+        ious += [iou(m, g) for m, g in zip(outs, gt) if g.any()]
+        print(f"{s}: {np.mean([iou(m, g) for m, g in zip(outs, gt) if g.any()]):.3f}", file=sys.stderr, flush=True)
+    cpu_s = sum(proc.cpu_times()[:2]) - cpu0
+    res = {**spec, "ms_per_frame": wall * 1e3 / nframes, "fps": nframes / wall, "iou_davis": float(np.mean(ious)),
+           "p10_iou_davis": float(np.quantile(ious, 0.1)), "frames": nframes, "scored_frames": len(ious),
+           "peak_ws_mb": peak_mb(), "cpu_cores_busy": cpu_s / wall, "load_s": load_s, "threads": a.threads,
+           "machine": platform.processor(), "python": platform.python_version()}
+    if getattr(model, "providers", None):
+        res["providers"] = model.providers
+    if hasattr(pipe, "accel_ms") and pipe.accel_ms:
+        res["accel_ms_p50"] = float(np.median(pipe.accel_ms))
+        res["wait_ms_mean"] = float(np.mean(pipe.wait_ms)) if pipe.wait_ms else 0.0
+    if steps:  # per-frame time in the main loop (paced runs: work per frame, not throughput)
+        res["step_ms_mean"], res["step_ms_p95"] = float(np.mean(steps)), float(np.percentile(steps, 95))
+    if lags:
+        res["catchup_lag_frames_mean"] = float(np.mean(lags))
+    pipe.close()
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    with open(a.out, "a") as f:
+        f.write(json.dumps(res) + "\n")
+    print(json.dumps(res))
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("PYTHONUNBUFFERED", "1")
+    main()
