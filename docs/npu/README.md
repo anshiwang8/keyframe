@@ -8,15 +8,15 @@ Windows 11, NPU driver 32.0.20102), one config at a time, on the same 36 DAVIS c
 
 | Config (laptop) | IoU vs DAVIS | p10 IoU | ms/frame | CPU cores busy | peak memory |
 |---|---|---|---|---|---|
-| Small model (YOLO11n-seg, PyTorch) every frame | 0.756 | 0.605 | 35.9 | 8.7 | 1154 MB |
-| Week 5 best: m INT8 on CPU, N=3, serial | 0.766 | 0.626 | 29.8 | 3.3 | 816 MB |
-| m INT8 on CPU, N=3, async (no NPU) | 0.766 | 0.626 | 27.2 | 4.0 | 815 MB |
-| m FP32 on iGPU (DirectML), N=3, async | 0.766 | 0.629 | 24.5 | 2.1 | 1123 MB |
-| m INT8 on NPU, N=3, serial | 0.762 | 0.623 | 17.6 | 1.8 | 1201 MB |
-| **m INT8 on NPU, N=3, async** | **0.762** | **0.623** | **14.7** | **2.5** | **1199 MB** |
-| **m INT8 on NPU, N=2, async** | **0.772** | **0.635** | **20.5** | **1.9** | **1200 MB** |
-| m INT8 on NPU every frame (pipelined) | 0.781 | 0.646 | 38.8 | 1.4 | 1194 MB |
-| m INT8 on NPU, N=3, live at 24 fps (causal catch-up) | 0.732 | 0.578 | 8.3 work / 41.7 camera | 1.0 | 1200 MB |
+| Small model (YOLO11n-seg, PyTorch) every frame | 0.756 | 0.605 | 35.9 | 7.9 | 1154 MB |
+| Week 5 best: m INT8 on CPU, N=3, serial | 0.766 | 0.626 | 29.8 | 3.1 | 816 MB |
+| m INT8 on CPU, N=3, async (no NPU) | 0.766 | 0.626 | 27.2 | 4.0* | 815 MB |
+| m FP32 on iGPU (DirectML), N=3, async | 0.766 | 0.629 | 24.5 | 2.1* | 1123 MB |
+| m INT8 on NPU, N=3, serial | 0.762 | 0.623 | 17.6 | 1.8* | 1201 MB |
+| **m INT8 on NPU, N=3, async** | **0.762** | **0.623** | **14.7** | **1.9** | **1199 MB** |
+| **m INT8 on NPU, N=2, async** | **0.772** | **0.635** | **20.5** | **1.7** | **1200 MB** |
+| m INT8 on NPU every frame (pipelined) | 0.781 | 0.646 | 38.8 | 1.2 | 1194 MB |
+| m INT8 on NPU, N=3, live at 24 fps (causal catch-up) | 0.732 | 0.578 | 8.3 work / 41.7 camera | 1.0* | 1200 MB |
 
 - **The NPU keyframe pipeline beats the small model on speed and accuracy.** N=3: 2.4x faster
   (14.7 vs 35.9 ms/frame) at +0.006 IoU. N=2: 1.75x faster at +0.016 IoU and better bad frames
@@ -46,18 +46,20 @@ frame through the flows in between.
 
 | Live config | IoU | p10 | latency p50 / p95 @ 24 fps | latency p50 / p95 @ 30 fps | CPU cores | peak memory |
 |---|---|---|---|---|---|---|
-| Small (YOLO11n-seg, PyTorch) every frame | 0.756 | 0.605 | 35 / 61 ms | 79 / 325 ms (falls behind) | 8.4 | 1151 MB |
-| **NPU m INT8 288x512, every frame, blocking** | **0.771** | **0.641** | **28 / 33 ms** | **28 / 32 ms** | **1.0** | **1155 MB** |
-| NPU m INT8 288x512, N=2, blocking on keyframes | 0.761 | 0.635 | 27 / 33 ms | 26 / 34 ms | 0.8 | 1162 MB |
-| NPU m INT8 384x640, every frame, blocking | 0.781 | 0.646 | 39 / 60 ms | falls behind | 1.3 | 1191 MB |
+| Small (YOLO11n-seg, PyTorch) every frame | 0.756 | 0.605 | 35 / 61 ms | 79 / 325 ms (falls behind) | 7.9 | 1151 MB |
+| **NPU m INT8 288x512, every frame, blocking** | **0.771** | **0.641** | **28 / 33 ms** | **28 / 32 ms** | **1.2** | **1155 MB** |
+| NPU m INT8 288x512, N=2, blocking on keyframes | 0.761 | 0.635 | 27 / 33 ms | 26 / 34 ms | 0.7 | 1162 MB |
+| NPU m INT8 384x640, every frame, blocking | 0.781 | 0.646 | 39 / 60 ms | falls behind | 1.2 | 1191 MB |
 | NPU m INT8 384x640, N=2, blocking on keyframes | 0.772 | 0.635 | 36 / 46 ms | 38 / 48 ms | 0.9 | 1198 MB |
-| NPU 384x640, N=3, catch-up warp | 0.727 | 0.567 | 5 / 37 ms | 11 / 876 ms | 1.1 | 1199 MB |
-| NPU 288x512, N=2, catch-up warp | 0.740 | 0.602 | 5 / 26 ms | 11 / 485 ms | 0.9 | 1163 MB |
-| NPU 256x448, N=2, catch-up warp | 0.731 | 0.593 | 5 / 25 ms | 9 / 433 ms | 0.8 | 1128 MB |
+| NPU 384x640, N=3, catch-up warp | 0.727 | 0.567 | 5 / 37 ms | 11 / 876 ms | 1.1* | 1199 MB |
+| NPU 288x512, N=2, catch-up warp | 0.740 | 0.602 | 5 / 26 ms | 11 / 485 ms | 1.0 | 1163 MB |
+| NPU 256x448, N=2, catch-up warp | 0.731 | 0.593 | 5 / 25 ms | 9 / 433 ms | 0.8* | 1128 MB |
 
-IoU, p10, CPU cores and peak memory in this table are from the 24 fps runs. At 30 fps the blocking
-configs score the same; the catch-up configs drop to 0.702 to 0.724 IoU and use 2.2 to 2.4 cores
-because the main loop falls behind (all rows: `live.jsonl`).
+IoU, p10 and peak memory in this table are from the 24 fps runs. At 30 fps the blocking
+configs score the same; the catch-up configs drop to 0.702 to 0.724 IoU because the main loop
+falls behind (all rows: `live.jsonl`). CPU cores were re-measured at 30 fps, plugged in, on
+2026-12-11 (`cpu_rerun.jsonl`); in that re-run the 288x512 N=2 catch-up config scored 0.727
+and used 1.0 core. Catch-up is timing-sensitive, so its IoU moves between sessions.
 
 - **Live, the NPU beats the small model on accuracy, latency and CPU, and ties on memory.** The
   big model at 288x512 on every frame, no warping at all: 0.771 vs 0.756 IoU, 28 vs 35 ms
@@ -71,9 +73,16 @@ because the main loop falls behind (all rows: `live.jsonl`).
   the small model. At 30 fps it also gets latency spikes (p95 0.4 to 0.9 s): the catch-up warps
   and the NPU worker's Python pre/post compete with the main loop, which then falls behind.
 - With the NPU fast enough to run every frame, keyframing only pays off live as a CPU/power
-  saving (N=2 blocking: 0.8 cores, 18 ms of work per frame, 0.761 IoU).
+  saving (N=2 blocking: 0.7 cores, 18 ms of work per frame, 0.761 IoU).
 
 All live rows: [`docs/npu/live.jsonl`](live.jsonl).
+
+**CPU cores.** Until 2026-12-11 `cpu_cores_busy` also counted JPEG decoding, label loading and
+IoU scoring between clips, which usually ran about 0.2 cores high and up to 0.8. The
+unstarred CPU-cores figures in both tables were re-measured plugged in after the fix
+([`cpu_rerun.jsonl`](cpu_rerun.jsonl)); starred ones (\*) were not re-run and still use the old count.
+In the re-run, 288x512 every frame kept up at 30 fps in two of three runs (median latency 31 ms,
+30.6 ms/frame unpaced); the first run, straight after the small model, fell behind at 35.9 ms.
 
 ## Per clip
 

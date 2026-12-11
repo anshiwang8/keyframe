@@ -52,3 +52,34 @@ def test_causal_runs_every_frame():
     assert len(out) == len(fr)
     assert all(m.shape == fr.shape[1:3] for m, _ in out)
     assert heavy.calls >= 2
+
+
+def test_lookahead_reader_error_raises_instead_of_hanging():
+    import threading
+
+    import pytest
+
+    fr = clip()
+
+    def broken():
+        yield from fr[:5]
+        raise OSError("decode failed")
+
+    pipe = AsyncKeyframePipeline(FakeHeavy(0.001), n=3)
+    result = {}
+
+    def consume():
+        try:
+            list(pipe.run(broken()))
+        except Exception as e:  # noqa: BLE001
+            result["exc"] = e
+
+    th = threading.Thread(target=consume, daemon=True)
+    th.start()
+    th.join(timeout=10)
+    pipe.close()
+    assert not th.is_alive(), "pipeline hung on a reader exception"
+    assert isinstance(result.get("exc"), RuntimeError)
+    assert isinstance(result["exc"].__cause__, OSError)
+    with pytest.raises(RuntimeError):  # and the same through the plain API
+        list(AsyncKeyframePipeline(FakeHeavy(0.001), n=3).run(broken()))
