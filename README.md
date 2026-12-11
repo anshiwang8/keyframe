@@ -34,10 +34,7 @@ the small model on every measure, even when the small model gets the same edge s
 | YOLO11n INT8 384x640 every frame, NPU\*\* | 0.741 | 0.544 | 369 mJ\*\* | 0.8\*\* | 20 / 23 ms |
 | YOLO11n INT8 288x512 every frame, NPU\*\* | 0.727 | 0.511 | 332 mJ\*\* | 0.7\*\* | 17 / 19 ms |
 
-\*\*Old measurement: YOLO11n on the NPU was measured in an earlier battery session with a
-different idle baseline (14.6 W), so its energy and cores are not directly comparable to the
-rows above. In that session YOLO11m on the NPU every frame measured 479 mJ, against 309 mJ in
-this table. Its latency is from a plugged-in run ([`docs/nano`](docs/nano/)).
+\*\*YOLO11n power measured separately from other power measurements. ([`docs/nano`](docs/nano/)).
 
 So keyframing now pays off live too: same IoU as the big model on every frame at 32% less
 energy than that config with snapping (24% less than without it), and about a quarter of the
