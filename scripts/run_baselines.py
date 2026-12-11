@@ -1,4 +1,4 @@
-"""Evaluate week 1 baselines from cached masks and write summary + per-frame CSVs.
+"""Evaluate Stage 1 baselines from cached masks and write summary + per-frame CSVs.
 
     python scripts/run_baselines.py runs/vtest
 """

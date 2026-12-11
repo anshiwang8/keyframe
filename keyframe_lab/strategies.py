@@ -3,8 +3,8 @@
 A strategy only sees the models through `Oracle`, which counts every call. Cost is computed
 from those counts, never from what a strategy claims, so a strategy can't under-report.
 
-Offline idealization (weeks 1-2): a heavy call's result is available on the same frame it is
-requested. `latency.py` (week 3) drops that assumption.
+Offline idealization (stages 1-2): a heavy call's result is available on the same frame it is
+requested. `latency.py` (Stage 3) drops that assumption.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ class CallCounts:
     tiny: int = 0
     flow: int = 0  # DIS calls
     warp: int = 0  # cv2.remap of a mask (cheap, but counted so nothing is free)
-    refine: int = 0  # week 4 refiner network calls
+    refine: int = 0  # Stage 4 refiner network calls
 
 
 class Oracle:

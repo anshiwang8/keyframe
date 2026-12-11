@@ -1,4 +1,4 @@
-"""Week 4: a tiny U-Net that cleans up a flow-warped mask.
+"""Stage 4: a tiny U-Net that cleans up a flow-warped mask.
 
 Input (at low resolution, long side `size`): the current RGB frame, the warped soft mask, and
 the accumulated flow confidence (how much of the chain since the keyframe was

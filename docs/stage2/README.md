@@ -1,4 +1,4 @@
-# Week 2: flow warping on DAVIS
+# Stage 2: flow warping on DAVIS
 
 ![Pareto](pareto.png)
 
@@ -24,7 +24,7 @@
 | warp straight N=8 (DIS medium) | 95.7 | 5.0x | 0.672 | 0.342 | 0.742 | 0.346 |
 | warp straight N=16 (DIS medium) | 68.8 | 6.9x | 0.569 | 0.013 | 0.621 | 0.024 |
 
-Full N=1..16 sweep: [`docs/week2/summary.csv`](summary.csv).
+Full N=1..16 sweep: [`docs/stage2/summary.csv`](summary.csv).
 
 **Verdict.** Chained beats straight at every N > 2, and both beat hold-last. Warping roughly
 halves the accuracy lost between keyframes. It does not beat the small model on the Pareto
@@ -51,6 +51,6 @@ ECCV 2010), measured near the mask with keyframes every 9 frames:
 The confidence map knows where the warp is wrong. Pixels it trusts are wrong about 6% of the
 time at any distance from the keyframe. But it is coarse: by 8 frames out it distrusts 68% of
 the band around the mask, so it flags most errors by flagging most pixels. Example:
-[`docs/week2/confidence.jpg`](confidence.jpg).
+[`docs/stage2/confidence.jpg`](confidence.jpg).
 
 [Back to the README](../../README.md)

@@ -1,6 +1,6 @@
 """Keyframe pipeline with the heavy model off the CPU: big YOLO11-seg on the iGPU (DirectML)
 or NPU (Ryzen AI / VitisAI) in a background worker, DIS flow + chained warp on the CPU in the
-main loop, late heavy results caught up through the buffered flows (week-3 AsyncCatchUp).
+main loop, late heavy results caught up through the buffered flows (Stage 3 AsyncCatchUp).
 
     # one config, DAVIS replay at 30 fps, 3 passes over the clip
     python scripts/run_accel.py run --davis data/DAVIS --seq dance-twirl --model weights/yolo11x-seg.onnx --device dml

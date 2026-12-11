@@ -1,4 +1,4 @@
-# Week 4: refiner, learned trigger, failure analysis
+# Stage 4: refiner, learned trigger, failure analysis
 
 Trained on 28 DAVIS train-split clips, scored on the 8 kept val-split clips (no clip in
 both). The val set is small, so treat differences under about 0.02 as noise.
@@ -36,7 +36,7 @@ drops below τ. The headline compares against every-N at the same number of big-
 | 0.75 | 26.1 | 0.762 | 0.788 | −0.026 | −0.044 |
 | 0.80 | 36.8 | 0.799 | 0.797 | +0.002 | +0.016 |
 
-![Week 4](trigger_refiner.png)
+![Stage 4](trigger_refiner.png)
 
 **No gain.** At equal big-model calls, the trigger is within ±0.03 of plain every-N and
 costs more, because it needs the reverse flow every frame for its features. The predictor
@@ -52,10 +52,10 @@ since the keyframe:
 
 ![Soccer ball](../video/soccerball.gif)
 
-`soccerball` at half speed ([mp4](../video/soccerball.mp4)), rendered with the week 6 laptop
+`soccerball` at half speed ([mp4](../video/soccerball.mp4)), rendered with the Stage 6 laptop
 setup: the small model loses the ball for long stretches (0.558). YOLO11m on the NPU finds it
 on almost every frame (0.845), and the same model every 3rd frame with flow in between carries
-its mask through most of them (0.767). With week 5's CPU keyframe config the clip scored 0.694.
+its mask through most of them (0.767). With Stage 5's CPU keyframe config the clip scored 0.694.
 
 | bucket | frames | hold-last | warp chained | warp straight | small model |
 |---|---|---|---|---|---|

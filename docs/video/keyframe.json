@@ -2,7 +2,7 @@
  "panels": [
   "tiny label='YOLO11n every frame (CPU)' short='Small (CPU)' mj=977",
   "heavy cache=yolo11m-seg_288x512_int8_npu@npu key_ms=33 label='YOLO11m on NPU, every frame (live)' short='NPU every frame' mj=309",
-  "keyframe_lab.eff:EffChained n=3 snap=0.001 snap_r=8 snap_key=True refiner_path='models/refiner_lite_m288snap.pt' cache=yolo11m-seg_288x512_int8_npu@npu key_ms=33 cheap_ms=4.3 label='YOLO11m on NPU every 3rd + flow + snap + refiner (live)' short='NPU every 3rd + snap' mj=234"
+  "keyframe_lab.eff:EffChained n=3 snap=0.001 snap_r=8 snap_key=True refiner_path='models/refiner_lite_m288snap.pt' cache=yolo11m-seg_288x512_int8_npu@npu key_ms=33 cheap_ms=4.3 label='Keyframe (YOLO11m every 3rd frame, NPU)' short='Keyframe' mj=234"
  ],
  "clips": [
   {
@@ -25,7 +25,7 @@
     "max_frame_ms": 33.0,
     "mj_per_frame": 309.0
    },
-   "YOLO11m on NPU every 3rd + flow + snap + refiner (live)": {
+   "Keyframe (YOLO11m every 3rd frame, NPU)": {
     "mean_iou": 0.636,
     "ms_per_frame": 14.3,
     "ms_per_frame_by_call": {
@@ -56,7 +56,7 @@
     "max_frame_ms": 33.0,
     "mj_per_frame": 309.0
    },
-   "YOLO11m on NPU every 3rd + flow + snap + refiner (live)": {
+   "Keyframe (YOLO11m every 3rd frame, NPU)": {
     "mean_iou": 0.857,
     "ms_per_frame": 14.1,
     "ms_per_frame_by_call": {
@@ -87,7 +87,7 @@
     "max_frame_ms": 33.0,
     "mj_per_frame": 309.0
    },
-   "YOLO11m on NPU every 3rd + flow + snap + refiner (live)": {
+   "Keyframe (YOLO11m every 3rd frame, NPU)": {
     "mean_iou": 0.69,
     "ms_per_frame": 13.9,
     "ms_per_frame_by_call": {
@@ -118,7 +118,7 @@
     "max_frame_ms": 33.0,
     "mj_per_frame": 309.0
    },
-   "YOLO11m on NPU every 3rd + flow + snap + refiner (live)": {
+   "Keyframe (YOLO11m every 3rd frame, NPU)": {
     "mean_iou": 0.822,
     "ms_per_frame": 14.1,
     "ms_per_frame_by_call": {

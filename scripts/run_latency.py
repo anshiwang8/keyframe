@@ -1,11 +1,11 @@
-"""Week 3: what happens when the heavy result is d frames late.
+"""Stage 3: what happens when the heavy result is d frames late.
 
     python scripts/run_latency.py data/DAVIS --bench runs/bench.json
 
 For d in --ds, heavy runs every N = d frames (one background worker, always busy) and each
 result lands d frames after its input. Compares late hold-last (show the stale mask), catch-up
 chained, catch-up straight, and tiny, all scored on frames t >= d only. Writes
-runs/davis/latency.csv and docs/week3/latency.png.
+runs/davis/latency.csv and docs/stage3/latency.png.
 """
 import argparse
 import json
@@ -66,7 +66,7 @@ def main():
     p.add_argument("--ds", type=int, nargs="+", default=[2, 4, 6, 8, 12, 16, 20])
     p.add_argument("--bench", default="runs/bench.json")
     p.add_argument("--workers", type=int, default=4)
-    p.add_argument("--out-fig", default="docs/week3/latency.png")
+    p.add_argument("--out-fig", default="docs/stage3/latency.png")
     a = p.parse_args()
     seqs = pd.read_csv(Path(a.run_root) / "sequences.csv")
     seqs = sorted(seqs[seqs.kept].seq)

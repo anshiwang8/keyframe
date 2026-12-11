@@ -1,4 +1,4 @@
-"""Week 2: does forward-backward confidence know where the warp is wrong?
+"""Stage 2: does forward-backward confidence know where the warp is wrong?
 
     python scripts/confidence.py data/DAVIS
 
@@ -6,7 +6,7 @@ For each kept clip, keyframe every 8 frames, chained warp with accumulated confi
 (learned.py). Near the mask (a 15 px band around warped and true masks) each pixel is
 "wrong" if the warped mask disagrees with the heavy model at t. Reports AUROC of
 (1 - confidence) for finding wrong pixels, and error rates below/above confidence 0.5,
-per gap since the keyframe. Writes runs/davis/confidence.csv and docs/week2/confidence.jpg
+per gap since the keyframe. Writes runs/davis/confidence.csv and docs/stage2/confidence.jpg
 (an example frame: warped mask, confidence, errors).
 """
 import argparse
@@ -73,7 +73,7 @@ def main():
     p.add_argument("--run-root", default="runs/davis")
     p.add_argument("--n", type=int, default=9, help="keyframe spacing (gaps 1..n-1)")
     p.add_argument("--workers", type=int, default=4)
-    p.add_argument("--out-fig", default="docs/week2/confidence.jpg")
+    p.add_argument("--out-fig", default="docs/stage2/confidence.jpg")
     a = p.parse_args()
     seqs = pd.read_csv(Path(a.run_root) / "sequences.csv")
     seqs = sorted(seqs[seqs.kept].seq)
