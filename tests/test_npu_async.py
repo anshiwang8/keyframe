@@ -26,7 +26,7 @@ class FakeHeavy:
 def clip(t=20, h=64, w=96):
     fr = np.full((t, h, w, 3), 40, np.uint8)
     for i in range(t):
-        fr[i, 20:40, 10 + 2 * i:30 + 2 * i] = 220
+        fr[i, 20:40, 10 + 2 * i : 30 + 2 * i] = 220
     return fr
 
 

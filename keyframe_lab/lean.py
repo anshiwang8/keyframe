@@ -20,6 +20,7 @@ BGR frame to the output mask (grey conversion, ROI box, flow, warp, check, refin
 cost model uses medians of those times from a serial run on an idle machine, plus the big
 model's per-call median from the micro benchmark.
 """
+
 from __future__ import annotations
 
 import time
@@ -94,8 +95,11 @@ class LeanChained:
 
     @property
     def params(self):
-        p = {"N": self.n, "flow": f"{self.preset}@{self.scale:g}" + ("+roi" if self.roi else ""),
-             "refined": self.refiner is not None}
+        p = {
+            "N": self.n,
+            "flow": f"{self.preset}@{self.scale:g}" + ("+roi" if self.roi else ""),
+            "refined": self.refiner is not None,
+        }
         if self.reset_tau is not None:
             p["reset_tau"] = self.reset_tau
         return p
@@ -134,7 +138,10 @@ class LeanChained:
             else:
                 out = soft
             prev_g = g
-            yield out > 0.5, {"keyframe": fire, "since_key": t - k, "cheap_ms": cheap_ms, "resid": resid}
+            yield (
+                out > 0.5,
+                {"keyframe": fire, "since_key": t - k, "cheap_ms": cheap_ms, "resid": resid},
+            )
 
     def _step(self, soft, g, prev_g, flow):
         h, w = g.shape
@@ -148,7 +155,9 @@ class LeanChained:
         f = flow(g[y0:y1, x0:x1], prev_g[y0:y1, x0:x1])
         gx, gy = self._grids(h, w)
         mx, my = gx[y0:y1, x0:x1] + f[..., 0], gy[y0:y1, x0:x1] + f[..., 1]
-        crop = cv2.remap(soft, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        crop = cv2.remap(
+            soft, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0
+        )
         out = np.zeros_like(soft)
         out[y0:y1, x0:x1] = crop
         resid = 0.0
@@ -165,7 +174,9 @@ class LeanPipeline:
     """Frame-in, mask-out version of LeanChained that calls the real big model, for the
     end-to-end benchmark (wall time, peak memory) and the live demo."""
 
-    def __init__(self, heavy, n=8, preset="ultrafast", scale=1.0, roi=True, refiner=None, reset_tau=None):
+    def __init__(
+        self, heavy, n=8, preset="ultrafast", scale=1.0, roi=True, refiner=None, reset_tau=None
+    ):
         self.heavy, self.refiner = heavy, refiner
         self.cfg = LeanChained(n, preset, scale, roi, reset_tau=reset_tau)
         self.flow = CropFlow(preset, scale)

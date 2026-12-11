@@ -1,7 +1,7 @@
 import numpy as np
 
-from keyframe_lab.ego import render
 from keyframe_lab.eff import EffChained, guided_filter
+from keyframe_lab.ego import render
 from keyframe_lab.strategies import Oracle
 
 
@@ -11,8 +11,8 @@ def _clip(T=6, h=64, w=96):
     masks = np.zeros((T, h, w), bool)
     for t in range(T):
         frames[t] = rng.integers(0, 30, (h, w, 3))
-        frames[t, 20:44, 20 + 2 * t:50 + 2 * t] = 200
-        masks[t, 20:44, 20 + 2 * t:50 + 2 * t] = True
+        frames[t, 20:44, 20 + 2 * t : 50 + 2 * t] = 200
+        masks[t, 20:44, 20 + 2 * t : 50 + 2 * t] = True
     return frames, masks
 
 

@@ -19,6 +19,7 @@ arrives, frames keep being warped from the old mask meanwhile, and when the resu
 (d frames later) it is carried forward to the current frame through the d frames' flows
 inside its own box, then the chain continues from it (Stage 3's catch-up, on the lean path).
 """
+
 from __future__ import annotations
 
 import queue
@@ -34,8 +35,15 @@ from .lean import CropFlow, LeanChained
 
 
 class AsyncKeyframePipeline:
-    def __init__(self, heavy, n: int = 3, preset: str = "ultrafast", scale: float = 1.0, roi: bool = True,
-                 causal: bool = False):
+    def __init__(
+        self,
+        heavy,
+        n: int = 3,
+        preset: str = "ultrafast",
+        scale: float = 1.0,
+        roi: bool = True,
+        causal: bool = False,
+    ):
         self.heavy, self.n, self.causal = heavy, n, causal
         self.cfg = LeanChained(n, preset, scale, roi)
         self.flow = CropFlow(preset, scale)
@@ -127,7 +135,15 @@ class AsyncKeyframePipeline:
                 else:
                     soft = self._warp(soft, g, prev_g)
                 prev_g = g
-                yield soft > 0.5, {"t": t, "keyframe": key, "ms": (time.perf_counter() - t0) * 1e3, "wait_ms": wait}
+                yield (
+                    soft > 0.5,
+                    {
+                        "t": t,
+                        "keyframe": key,
+                        "ms": (time.perf_counter() - t0) * 1e3,
+                        "wait_ms": wait,
+                    },
+                )
                 t += 1
         finally:  # error or early exit: release the reader and drop keyframes nobody will read
             stop.set()
@@ -164,8 +180,15 @@ class AsyncKeyframePipeline:
                 else:
                     soft = self._warp(soft, g, prev_g)
             prev_g = g
-            yield soft > 0.5, {"t": t, "keyframe": lag > 0 or t == 0, "lag": lag,
-                               "ms": (time.perf_counter() - t0) * 1e3}
+            yield (
+                soft > 0.5,
+                {
+                    "t": t,
+                    "keyframe": lag > 0 or t == 0,
+                    "lag": lag,
+                    "ms": (time.perf_counter() - t0) * 1e3,
+                },
+            )
 
     def close(self):
         self.pool.shutdown(wait=True)

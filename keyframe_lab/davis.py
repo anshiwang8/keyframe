@@ -9,6 +9,7 @@ separate DAVIS objects, so this keeps the rider and drops the horse.
 Assumption worth knowing: this ties the GT's *class assignment* to the heavy model. The GT
 *pixels* are still DAVIS's hand-drawn ones, which is what the "real accuracy" numbers need.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass

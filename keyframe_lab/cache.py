@@ -3,6 +3,7 @@
 Every strategy is evaluated from these caches, so the slow model runs once per clip, not
 once per (strategy, N) pair. Valid because YOLO inference is deterministic per frame.
 """
+
 from __future__ import annotations
 
 import json
@@ -34,7 +35,11 @@ def cache_path(run_dir: Path, model_name: str) -> Path:
 
 
 def build_cache(
-    segmenter, video: str, run_dir: Path, max_frames: int | None = None, long_side: int | None = None,
+    segmenter,
+    video: str,
+    run_dir: Path,
+    max_frames: int | None = None,
+    long_side: int | None = None,
     log_every: int = 50,
 ) -> Path:
     try:  # only for the metadata; ONNX-only envs (e.g. the NPU venv) have no torch
@@ -60,12 +65,20 @@ def build_cache(
             print(f"[{segmenter.name}] frame {i}/{info.num_frames}  {r.ms:.0f} ms")
 
     meta = CacheMeta(
-        model=segmenter.name, video=str(video), fps=info.fps, width=first.shape[1], height=first.shape[0],
-        num_frames=len(masks), long_side=long_side, torch_threads=n_threads,
+        model=segmenter.name,
+        video=str(video),
+        fps=info.fps,
+        width=first.shape[1],
+        height=first.shape[0],
+        num_frames=len(masks),
+        long_side=long_side,
+        torch_threads=n_threads,
         machine=f"{platform.processor() or platform.machine()} / {platform.system()}",
     )
     out = cache_path(run_dir, segmenter.name)
-    np.savez_compressed(out, masks=pack(np.stack(masks)), ms=np.asarray(ms), meta=json.dumps(asdict(meta)))
+    np.savez_compressed(
+        out, masks=pack(np.stack(masks)), ms=np.asarray(ms), meta=json.dumps(asdict(meta))
+    )
     return out
 
 

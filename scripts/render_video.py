@@ -29,6 +29,7 @@ protocol (run(oracle) yields (mask, info)). Other key=values go to its construct
 Costs in the panel headers come from --bench (median per-call ms) and each panel's key_ms /
 cheap_ms; mj=MJ adds measured energy per frame and switches the bottom-right graph to energy.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -53,9 +54,13 @@ from keyframe_lab.flow import DISFlow
 from keyframe_lab.masks import iou
 
 REGISTRY = {
-    "heavy": strategies.HeavyEveryFrame, "tiny": strategies.TinyEveryFrame, "hold_last": strategies.HoldLast,
-    "warp_chained": strategies.WarpChained, "warp_straight": strategies.WarpStraight,
-    "late_hold_last": latency.LateHoldLast, "catchup_chained": latency.CatchUpChained,
+    "heavy": strategies.HeavyEveryFrame,
+    "tiny": strategies.TinyEveryFrame,
+    "hold_last": strategies.HoldLast,
+    "warp_chained": strategies.WarpChained,
+    "warp_straight": strategies.WarpStraight,
+    "late_hold_last": latency.LateHoldLast,
+    "catchup_chained": latency.CatchUpChained,
     "catchup_straight": latency.CatchUpStraight,
 }
 # Stage 7 laptop setup (README video). ms are measured live at 30 fps on the laptop: small model
@@ -72,8 +77,10 @@ NPU_PANELS = [
     "cache=yolo11m-seg_288x512_int8_npu@npu key_ms=33 cheap_ms=4.3 "
     "label='Keyframe (YOLO11m every 3rd frame, NPU)' short='Keyframe' mj=234",
 ]
-NPU_NOTE = ("laptop (Ryzen AI 7 350), live 30 fps: ms = measured per frame; "
-            "mJ = whole-laptop energy per frame on battery (docs/eff)")
+NPU_NOTE = (
+    "laptop (Ryzen AI 7 350), live 30 fps: ms = measured per frame; "
+    "mJ = whole-laptop energy per frame on battery (docs/eff)"
+)
 CPU_NOTE = "compute = calls x median ms per call on a 4-core CPU (docs/bench, docs/lean)"
 # Stage 5 cloud CPU setup (the README video before Stage 6).
 CPU_PANELS = [
@@ -92,7 +99,7 @@ GT_COLOR = "#efefef"
 
 
 def hex_rgb(h: str) -> tuple[int, int, int]:
-    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+    return tuple(int(h[i : i + 2], 16) for i in (1, 3, 5))
 
 
 def bgr(h: str) -> tuple[int, int, int]:
@@ -141,7 +148,11 @@ def parse_spec(spec: str):
     strat = cls(**kw)
     if label is None:
         params = getattr(strat, "params", {}) or {}
-        label = strat.name + "".join(f" {k}={v}" for k, v in params.items()) + (f" ({flow})" if flow else "")
+        label = (
+            strat.name
+            + "".join(f" {k}={v}" for k, v in params.items())
+            + (f" ({flow})" if flow else "")
+        )
     return strat, label, flow, opts
 
 
@@ -157,7 +168,13 @@ def load_clip(davis, cache_root, seq, gt_mode):
     return frames, heavy, tiny, gt, heavy.meta.fps, run
 
 
-CALLS = (("heavy", "big"), ("tiny", "small"), ("flow", "flow"), ("warp", "warp"), ("refine", "refiner"))
+CALLS = (
+    ("heavy", "big"),
+    ("tiny", "small"),
+    ("flow", "flow"),
+    ("warp", "warp"),
+    ("refine", "refiner"),
+)
 
 
 def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict, run_dir: Path):
@@ -182,12 +199,31 @@ def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict, run
                 stores[flow] = strategies.FlowStore(frames, DISFlow(preset, float(scale or 1)))
             store = stores[flow]
         flow_ms = bench.get("flow_ms", {}).get(flow, store.median_ms if store else 0.0)
-        c = CostModel(float(opts.get("key_ms", cost.heavy_ms)), cost.tiny_ms, flow_ms, cost.warp_ms, cost.refine_ms)
-        unit = {"heavy": c.heavy_ms, "tiny": c.tiny_ms, "flow": c.flow_ms, "warp": c.warp_ms, "refine": c.refine_ms}
+        c = CostModel(
+            float(opts.get("key_ms", cost.heavy_ms)),
+            cost.tiny_ms,
+            flow_ms,
+            cost.warp_ms,
+            cost.refine_ms,
+        )
+        unit = {
+            "heavy": c.heavy_ms,
+            "tiny": c.tiny_ms,
+            "flow": c.flow_ms,
+            "warp": c.warp_ms,
+            "refine": c.refine_ms,
+        }
         cheap = opts.get("cheap_ms")
         oracle = strategies.Oracle(key_masks, tiny.masks, frames, store)
-        p = Panel(spec, label, flow, strat, SERIES[i % len(SERIES)], short_label=opts.get("short"),
-                  mj_per_frame=float(opts["mj"]) if "mj" in opts else None)
+        p = Panel(
+            spec,
+            label,
+            flow,
+            strat,
+            SERIES[i % len(SERIES)],
+            short_label=opts.get("short"),
+            mj_per_frame=float(opts["mj"]) if "mj" in opts else None,
+        )
         prev = {k: 0 for k in unit}
         spent = {name: 0.0 for _, name in CALLS} | {"keyframe": 0.0, "flow+warp": 0.0}
         for t, (m, info) in enumerate(strat.run(oracle)):
@@ -253,7 +289,9 @@ def keyframes(panels):
 GRAPH_H = 170  # each graph row
 
 
-def _plot(canvas, texts, fonts, box, title, series, t, T, ymax, yfmt, log=False, ticks=None, ylabels=()):
+def _plot(
+    canvas, texts, fonts, box, title, series, t, T, ymax, yfmt, log=False, ticks=None, ylabels=()
+):
     """One live line chart in `box` = (x0, y0, x1, y1): title + per-series current value on
     top, recessive grid, lines drawn up to frame t, a dot on the current value, a cursor."""
     x0, y0, x1, y1 = box
@@ -275,9 +313,11 @@ def _plot(canvas, texts, fonts, box, title, series, t, T, ymax, yfmt, log=False,
     texts.append(((gx0, y0 + 6), title, fonts.body, TEXT))
     lx = gx0
     for color, vals, label, cur in series:
-        pts = [(X(k), Y(v)) for k, v in enumerate(vals[:t + 1]) if v == v]
+        pts = [(X(k), Y(v)) for k, v in enumerate(vals[: t + 1]) if v == v]
         if len(pts) > 1:
-            cv2.polylines(canvas, [np.array(pts, np.int32)], False, bgr(SURFACE), 4, cv2.LINE_AA)  # 2px ring
+            cv2.polylines(
+                canvas, [np.array(pts, np.int32)], False, bgr(SURFACE), 4, cv2.LINE_AA
+            )  # 2px ring
             cv2.polylines(canvas, [np.array(pts, np.int32)], False, bgr(color), 2, cv2.LINE_AA)
         if pts:
             cv2.circle(canvas, pts[-1], 4, bgr(color), -1, cv2.LINE_AA)
@@ -299,16 +339,28 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys, note):
     canvas = np.zeros((H, W, 3), np.uint8)
     canvas[:] = bgr(SURFACE)
     texts = []
-    big = next((p.ms_per_frame for p in panels
-                if isinstance(p.strategy, strategies.HeavyEveryFrame) and "cache=" not in p.spec), None)
+    big = next(
+        (
+            p.ms_per_frame
+            for p in panels
+            if isinstance(p.strategy, strategies.HeavyEveryFrame) and "cache=" not in p.spec
+        ),
+        None,
+    )
     energy = all(p.mj_per_frame is not None for p in panels)
     for i, p in enumerate(panels):
         x = i * pw
         img = overlay(frames[t], p.masks[t], p.color, gt[t])
-        canvas[head:head + ph, x:x + pw] = cv2.resize(img, (pw, ph), interpolation=cv2.INTER_AREA)
+        canvas[head : head + ph, x : x + pw] = cv2.resize(
+            img, (pw, ph), interpolation=cv2.INTER_AREA
+        )
         cv2.rectangle(canvas, (x + 10, 12), (x + 22, 24), bgr(p.color), -1)
         texts.append(((x + 28, 8), p.label, fonts.title, TEXT))
-        parts = " + ".join(f"{k} {v:.0f}" for k, v in p.breakdown.items()) if len(p.breakdown) > 1 else ""
+        parts = (
+            " + ".join(f"{k} {v:.0f}" for k, v in p.breakdown.items())
+            if len(p.breakdown) > 1
+            else ""
+        )
         sub = f"avg {p.ms_per_frame:.0f} ms/frame" + (f" = {parts}" if parts else "")
         if p.mj_per_frame is not None:
             sub += f"  ·  {p.mj_per_frame:.0f} mJ/frame"
@@ -317,23 +369,46 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys, note):
         texts.append(((x + 10, 27), sub, fonts.small, TEXT2))
         if id(p) in keys:
             sk = p.infos[t].get("since_key")
-            tag = "KEYFRAME: model ran" if keys[id(p)][t] else \
-                "waiting for first big-model result" if sk is None else f"{sk} frame{'s' if sk != 1 else ''} since keyframe"
+            tag = (
+                "KEYFRAME: model ran"
+                if keys[id(p)][t]
+                else "waiting for first big-model result"
+                if sk is None
+                else f"{sk} frame{'s' if sk != 1 else ''} since keyframe"
+            )
             tw = int(fonts.small.getlength(tag))
             cv2.rectangle(canvas, (x + 8, head + 8), (x + 16 + tw, head + 26), bgr(SURFACE), -1)
             texts.append(((x + 12, head + 10), tag, fonts.small, TEXT))
 
     def mean_so_far(v):
-        seen = [q for q in v[:t + 1] if q == q]
+        seen = [q for q in v[: t + 1] if q == q]
         return np.mean(seen) if seen else np.nan
 
     # row 1: accuracy, full width
     y = head + ph
     fmt_iou = lambda v: "—" if v != v else f"{v:.2f}"  # noqa: E731
-    _plot(canvas, texts, fonts, (0, y, W, y + GRAPH_H),
-          "Accuracy: IoU vs DAVIS hand labels, per frame (white outline above = label)",
-          [(p.color, p.ious, p.short, f"{fmt_iou(p.ious[t])} (mean {fmt_iou(mean_so_far(p.ious))})") for p in panels],
-          t, T, 1.0, lambda v: f"{v:.1f}", ticks=ticks, ylabels=(0, 0.25, 0.5, 0.75, 1.0))
+    _plot(
+        canvas,
+        texts,
+        fonts,
+        (0, y, W, y + GRAPH_H),
+        "Accuracy: IoU vs DAVIS hand labels, per frame (white outline above = label)",
+        [
+            (
+                p.color,
+                p.ious,
+                p.short,
+                f"{fmt_iou(p.ious[t])} (mean {fmt_iou(mean_so_far(p.ious))})",
+            )
+            for p in panels
+        ],
+        t,
+        T,
+        1.0,
+        lambda v: f"{v:.1f}",
+        ticks=ticks,
+        ylabels=(0, 0.25, 0.5, 0.75, 1.0),
+    )
     # row 2: resources, two charts side by side (different units, so never one dual-axis chart)
     y += GRAPH_H
     if energy:  # whole-laptop energy above idle, on battery, mean per frame (docs/energy)
@@ -344,22 +419,46 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys, note):
         right, unit = "Total compute so far, seconds", "s"
     cmax = max(float(c[-1]) for c in cum) * 1.05
     top = max(max(p.frame_ms) for p in panels)
-    _plot(canvas, texts, fonts, (0, y, W // 2, y + GRAPH_H),
-          "Time per frame, ms (log scale)" if energy else "Compute per frame, ms (log scale)",
-          [(p.color, p.frame_ms, p.short, f"{p.frame_ms[t]:.0f}") for p in panels],
-          t, T, max(1000.0, top * 1.1), lambda v: f"{v:g}", log=True, ticks=ticks, ylabels=(1, 10, 100, 1000))
+    _plot(
+        canvas,
+        texts,
+        fonts,
+        (0, y, W // 2, y + GRAPH_H),
+        "Time per frame, ms (log scale)" if energy else "Compute per frame, ms (log scale)",
+        [(p.color, p.frame_ms, p.short, f"{p.frame_ms[t]:.0f}") for p in panels],
+        t,
+        T,
+        max(1000.0, top * 1.1),
+        lambda v: f"{v:g}",
+        log=True,
+        ticks=ticks,
+        ylabels=(1, 10, 100, 1000),
+    )
     step = 10 ** np.floor(np.log10(cmax / 2))
-    _plot(canvas, texts, fonts, (W // 2, y, W, y + GRAPH_H), right,
-          [(p.color, list(c), p.short, f"{c[t]:.1f} {unit}") for p, c in zip(panels, cum)],
-          t, T, cmax, lambda v: f"{v:g}", ticks=ticks, ylabels=tuple(np.arange(0, cmax, step * (2 if cmax / step > 6 else 1))))
+    _plot(
+        canvas,
+        texts,
+        fonts,
+        (W // 2, y, W, y + GRAPH_H),
+        right,
+        [(p.color, list(c), p.short, f"{c[t]:.1f} {unit}") for p, c in zip(panels, cum)],
+        t,
+        T,
+        cmax,
+        lambda v: f"{v:g}",
+        ticks=ticks,
+        ylabels=tuple(np.arange(0, cmax, step * (2 if cmax / step > 6 else 1))),
+    )
     cv2.line(canvas, (W // 2, y + 8), (W // 2, y + GRAPH_H - 8), bgr(GRID), 1)
 
     im = Image.fromarray(canvas[..., ::-1])
     d = ImageDraw.Draw(im)
     for xy, txt, font, fill in texts:
         d.text(xy, txt, font=font, fill=fill)
-    foot = f"DAVIS 2017 '{seq}'  ·  frame {t + 1}/{T}  ·  {speed:g}x speed  ·  " \
-           f"{note}  ·  grey ticks = keyframes ({tick_name})"
+    foot = (
+        f"DAVIS 2017 '{seq}'  ·  frame {t + 1}/{T}  ·  {speed:g}x speed  ·  "
+        f"{note}  ·  grey ticks = keyframes ({tick_name})"
+    )
     d.text((44, H - 20), foot, font=fonts.small, fill=TEXT2)
     return np.asarray(im)[..., ::-1].copy()
 
@@ -381,16 +480,31 @@ def ffmpeg(args):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--davis", default="data/DAVIS")
     ap.add_argument("--cache-root", default="runs/davis")
     ap.add_argument("--seq", nargs="+", default=["parkour"])
-    ap.add_argument("--gt", default="person", choices=["person", "all"],
-                    help="person: DAVIS objects the big model calls people (as in the eval); all: every object")
-    ap.add_argument("--preset", default="npu", choices=["npu", "cpu"],
-                    help="default panels, bench and footer: npu = Stage 6 laptop (README), cpu = Stage 5 cloud CPU")
-    ap.add_argument("--panel", action="append", help="strategy spec, repeatable (replaces the preset's panels)")
-    ap.add_argument("--bench", help="per-call ms (default: docs/video/bench_laptop.json or docs/bench/bench.json)")
+    ap.add_argument(
+        "--gt",
+        default="person",
+        choices=["person", "all"],
+        help="person: DAVIS objects the big model calls people (as in the eval); all: every object",
+    )
+    ap.add_argument(
+        "--preset",
+        default="npu",
+        choices=["npu", "cpu"],
+        help="default panels, bench and footer: npu = Stage 6 laptop (README), cpu = Stage 5 cloud CPU",
+    )
+    ap.add_argument(
+        "--panel", action="append", help="strategy spec, repeatable (replaces the preset's panels)"
+    )
+    ap.add_argument(
+        "--bench",
+        help="per-call ms (default: docs/video/bench_laptop.json or docs/bench/bench.json)",
+    )
     ap.add_argument("--note", help="footer text saying where the ms (and mJ) come from")
     ap.add_argument("--speed", type=float, default=0.5, help="playback speed vs the clip's 24 fps")
     ap.add_argument("--panel-width", type=int, default=480)
@@ -398,14 +512,18 @@ def main():
     ap.add_argument("--gif", help="also write a GIF preview here (README-friendly, no title cards)")
     ap.add_argument("--gif-width", type=int, default=960)
     ap.add_argument("--gif-fps", type=float, default=10)
-    ap.add_argument("--gif-seqs", nargs="*", help="only these clips go in the GIF (default: the first)")
+    ap.add_argument(
+        "--gif-seqs", nargs="*", help="only these clips go in the GIF (default: the first)"
+    )
     a = ap.parse_args()
 
     npu = a.preset == "npu"
     a.bench = a.bench or ("docs/video/bench_laptop.json" if npu else "docs/bench/bench.json")
     a.note = a.note or (NPU_NOTE if npu else CPU_NOTE)
     bench = json.loads(Path(a.bench).read_text())
-    cost = CostModel(bench["heavy_ms"], bench["tiny_ms"], 0.0, bench["warp_ms"], bench.get("refine_ms", 0.0))
+    cost = CostModel(
+        bench["heavy_ms"], bench["tiny_ms"], 0.0, bench["warp_ms"], bench.get("refine_ms", 0.0)
+    )
     specs = a.panel or (NPU_PANELS if npu else CPU_PANELS)
     fonts = Fonts()
     tmp = Path(tempfile.mkdtemp())
@@ -421,35 +539,88 @@ def main():
         clip_dir.mkdir()
         n = 0
         first = compose(0, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys, a.note)
-        card = title_card(first.shape, [f"DAVIS 2017: {seq}", f"{len(frames)} frames at {fps:g} fps, shown at {a.speed:g}x",
-                                         "white outline = DAVIS hand label, colored fill = each method's mask"], fonts)
+        card = title_card(
+            first.shape,
+            [
+                f"DAVIS 2017: {seq}",
+                f"{len(frames)} frames at {fps:g} fps, shown at {a.speed:g}x",
+                "white outline = DAVIS hand label, colored fill = each method's mask",
+            ],
+            fonts,
+        )
         for _ in range(int(out_fps * 1.2)):
             cv2.imwrite(str(clip_dir / f"{n:05d}.png"), card)
             n += 1
         n_card = n
         for t in range(len(frames)):
-            img = first if t == 0 else compose(t, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys, a.note)
+            img = (
+                first
+                if t == 0
+                else compose(
+                    t, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys, a.note
+                )
+            )
             cv2.imwrite(str(clip_dir / f"{n:05d}.png"), img)
             n += 1
         for _ in range(int(out_fps * 1.5)):  # hold the finished graph
             cv2.imwrite(str(clip_dir / f"{n:05d}.png"), img)
             n += 1
         seg = tmp / f"{si:02d}.mp4"
-        ffmpeg(["-framerate", f"{out_fps:g}", "-i", str(clip_dir / "%05d.png"), "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                "-crf", "22", "-preset", "slow", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", str(seg)])
+        ffmpeg(
+            [
+                "-framerate",
+                f"{out_fps:g}",
+                "-i",
+                str(clip_dir / "%05d.png"),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-crf",
+                "22",
+                "-preset",
+                "slow",
+                "-vf",
+                "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                str(seg),
+            ]
+        )
         seg_files.append(seg)
         if seq in gif_seqs:  # GIF preview: same frames without the title card
             gseg = tmp / f"{si:02d}_gif.mp4"
-            ffmpeg(["-framerate", f"{out_fps:g}", "-start_number", str(n_card), "-i", str(clip_dir / "%05d.png"),
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
-                    str(gseg)])
+            ffmpeg(
+                [
+                    "-framerate",
+                    f"{out_fps:g}",
+                    "-start_number",
+                    str(n_card),
+                    "-i",
+                    str(clip_dir / "%05d.png"),
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-crf",
+                    "16",
+                    "-vf",
+                    "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                    str(gseg),
+                ]
+            )
             gif_files.append(gseg)
-        row = {"seq": seq, **{p.label: {"mean_iou": round(float(np.nanmean(p.ious)), 3),
-                                        "ms_per_frame": round(p.ms_per_frame, 1),
-                                        "ms_per_frame_by_call": {k: round(v, 1) for k, v in p.breakdown.items()},
-                                        "max_frame_ms": round(max(p.frame_ms), 1),
-                                        **({"mj_per_frame": p.mj_per_frame} if p.mj_per_frame is not None else {})}
-                          for p in panels}}
+        row = {
+            "seq": seq,
+            **{
+                p.label: {
+                    "mean_iou": round(float(np.nanmean(p.ious)), 3),
+                    "ms_per_frame": round(p.ms_per_frame, 1),
+                    "ms_per_frame_by_call": {k: round(v, 1) for k, v in p.breakdown.items()},
+                    "max_frame_ms": round(max(p.frame_ms), 1),
+                    **({"mj_per_frame": p.mj_per_frame} if p.mj_per_frame is not None else {}),
+                }
+                for p in panels
+            },
+        }
         summary.append(row)
         print(json.dumps(row), flush=True)
 
@@ -457,17 +628,35 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     lst = tmp / "list.txt"
     lst.write_text("".join(f"file '{s}'\n" for s in seg_files))
-    ffmpeg(["-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", "-movflags", "+faststart", str(out)])
+    ffmpeg(
+        [
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(lst),
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+            str(out),
+        ]
+    )
     print("wrote", out)
     if a.gif:
         glst = tmp / "gif.txt"
         glst.write_text("".join(f"file '{s}'\n" for s in gif_files))
-        vf = (f"fps={a.gif_fps:g},scale={a.gif_width}:-1:flags=lanczos,split[s0][s1];"
-              f"[s0]palettegen=max_colors=128:stats_mode=full[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle")
+        vf = (
+            f"fps={a.gif_fps:g},scale={a.gif_width}:-1:flags=lanczos,split[s0][s1];"
+            f"[s0]palettegen=max_colors=128:stats_mode=full[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"
+        )
         Path(a.gif).parent.mkdir(parents=True, exist_ok=True)
         ffmpeg(["-f", "concat", "-safe", "0", "-i", str(glst), "-vf", vf, "-loop", "0", a.gif])
         print("wrote", a.gif)
-    Path(out.with_suffix(".json")).write_text(json.dumps({"panels": specs, "clips": summary}, indent=1))
+    Path(out.with_suffix(".json")).write_text(
+        json.dumps({"panels": specs, "clips": summary}, indent=1)
+    )
 
 
 if __name__ == "__main__":

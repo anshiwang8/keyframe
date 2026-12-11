@@ -9,6 +9,7 @@ For each kept clip, keyframe every 8 frames, chained warp with accumulated confi
 per gap since the keyframe. Writes runs/davis/confidence.csv and docs/stage2/confidence.jpg
 (an example frame: warped mask, confidence, errors).
 """
+
 import argparse
 from multiprocessing import Pool
 from pathlib import Path
@@ -61,7 +62,9 @@ def run_seq(job):
                 continue
             idx = rng.choice(idx, min(len(idx), 3000), replace=False)
             wrong = (m != heavy[t]).ravel()[idx]
-            samples.append(pd.DataFrame({"gap": t - k, "unc": 1 - acc.ravel()[idx], "wrong": wrong}))
+            samples.append(
+                pd.DataFrame({"gap": t - k, "unc": 1 - acc.ravel()[idx], "wrong": wrong})
+            )
             if t - k == a.n - 1 and example is None and wrong.mean() > 0.05:
                 example = (frames[t], m, acc, m != heavy[t])
     return pd.concat(samples).assign(seq=seq) if samples else None, example
@@ -84,10 +87,18 @@ def main():
     for gap, g in list(df.groupby("gap")) + [("all", df)]:
         lo = g[g.unc > 0.5]
         hi = g[g.unc <= 0.5]
-        rows.append({"gap": gap, "pixels": len(g), "error_rate": g.wrong.mean(),
-                     "auroc": auroc(g.unc.values, g.wrong.values), "frac_low_conf": (g.unc > 0.5).mean(),
-                     "err_low_conf": lo.wrong.mean(), "err_high_conf": hi.wrong.mean(),
-                     "share_of_errors_flagged": (g.wrong & (g.unc > 0.5)).sum() / max(g.wrong.sum(), 1)})
+        rows.append(
+            {
+                "gap": gap,
+                "pixels": len(g),
+                "error_rate": g.wrong.mean(),
+                "auroc": auroc(g.unc.values, g.wrong.values),
+                "frac_low_conf": (g.unc > 0.5).mean(),
+                "err_low_conf": lo.wrong.mean(),
+                "err_high_conf": hi.wrong.mean(),
+                "share_of_errors_flagged": (g.wrong & (g.unc > 0.5)).sum() / max(g.wrong.sum(), 1),
+            }
+        )
     out = pd.DataFrame(rows)
     out.to_csv(Path(a.run_root) / "confidence.csv", index=False)
     with pd.option_context("display.width", 200, "display.float_format", "{:.3f}".format):
@@ -100,9 +111,14 @@ def main():
         a2 = cv2.applyColorMap((acc * 255).astype(np.uint8), cv2.COLORMAP_VIRIDIS)
         a3 = frame.copy()
         a3[wrong] = (0, 0, 255)
-        for img, txt in ((a1, "warped mask (8 frames after keyframe)"), (a2, "accumulated fb confidence"),
-                         (a3, "wrong pixels vs big model")):
-            cv2.putText(img, txt, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+        for img, txt in (
+            (a1, "warped mask (8 frames after keyframe)"),
+            (a2, "accumulated fb confidence"),
+            (a3, "wrong pixels vs big model"),
+        ):
+            cv2.putText(
+                img, txt, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA
+            )
         sheet = np.hstack([a1, a2, a3])
         sheet = cv2.resize(sheet, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
         Path(a.out_fig).parent.mkdir(parents=True, exist_ok=True)

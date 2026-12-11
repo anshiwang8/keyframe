@@ -5,6 +5,7 @@ and on the NPU (INT8, VitisAI EP through Windows ML), and how far INT8 moves its
 
 Prints JSON. Run on an idle machine (.venv-npu).
 """
+
 import argparse
 import json
 import sys
@@ -20,7 +21,12 @@ from keyframe_lab.ort_seg import make_session  # noqa: E402
 
 
 def quantize(src: Path, X: np.ndarray) -> Path:
-    from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
+    from onnxruntime.quantization import (
+        CalibrationDataReader,
+        QuantFormat,
+        QuantType,
+        quantize_static,
+    )
 
     dst = src.with_name(src.stem + "_int8.onnx")
 
@@ -32,8 +38,15 @@ def quantize(src: Path, X: np.ndarray) -> Path:
             x = next(self.it, None)
             return None if x is None else {"x": x[None]}
 
-    quantize_static(str(src), str(dst), R(), quant_format=QuantFormat.QDQ, activation_type=QuantType.QUInt8,
-                    weight_type=QuantType.QInt8, per_channel=True)
+    quantize_static(
+        str(src),
+        str(dst),
+        R(),
+        quant_format=QuantFormat.QDQ,
+        activation_type=QuantType.QUInt8,
+        weight_type=QuantType.QInt8,
+        per_channel=True,
+    )
     return dst
 
 

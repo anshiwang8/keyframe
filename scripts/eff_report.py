@@ -1,7 +1,8 @@
 """Stage 7 summary tables from the run_eff.py / run_npu_async.py outputs -> docs/eff/*.csv.
 
-    python scripts/eff_report.py
+python scripts/eff_report.py
 """
+
 import json
 import shutil
 import sys
@@ -31,8 +32,12 @@ s.drop(columns=["cheap_ms_mean", "cheap_cpu_ms_per_frame"]).round(4).to_csv(OUT 
 for lvl in ("strong", "mild"):
     e = summarize(pd.read_csv(ROOT / f"runs/eff/ego_{lvl}/rows.csv"))
     if lvl == "strong":
-        e["cheap_ms_per_inbetween_frame_1core"] = summarize(pd.read_csv(ROOT / "runs/eff/ego_strong_timing/rows.csv")).cheap_ms_mean
-    e.drop(columns=["cheap_ms_mean", "cheap_cpu_ms_per_frame"]).round(4).to_csv(OUT / f"ego_{lvl}.csv")
+        e["cheap_ms_per_inbetween_frame_1core"] = summarize(
+            pd.read_csv(ROOT / "runs/eff/ego_strong_timing/rows.csv")
+        ).cheap_ms_mean
+    e.drop(columns=["cheap_ms_mean", "cheap_cpu_ms_per_frame"]).round(4).to_csv(
+        OUT / f"ego_{lvl}.csv"
+    )
 
 for f in ("live.jsonl", "refiner_npu.json", "npu_float_cost.jsonl"):
     shutil.copy(ROOT / "runs/eff" / f, OUT / f)
@@ -40,5 +45,19 @@ for r in s.index:
     pass
 print(open(OUT / "offline.csv").read())
 rows = [json.loads(line) for line in open(OUT / "live.jsonl")]
-print(pd.DataFrame(rows)[["label", "iou_davis", "p10_iou_davis", "ms_per_frame", "step_ms_mean", "latency_ms_p50",
-                          "cpu_cores_busy", "peak_ws_mb"]].round(3).to_string())
+print(
+    pd.DataFrame(rows)[
+        [
+            "label",
+            "iou_davis",
+            "p10_iou_davis",
+            "ms_per_frame",
+            "step_ms_mean",
+            "latency_ms_p50",
+            "cpu_cores_busy",
+            "peak_ws_mb",
+        ]
+    ]
+    .round(3)
+    .to_string()
+)
