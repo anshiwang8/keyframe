@@ -23,7 +23,7 @@ against DAVIS's hand-drawn masks, and timed, profiled and power-logged on the la
 |---|---|---|
 | Accuracy (IoU vs DAVIS) | 0.756 | **0.771** |
 | Latency at 30 fps, p50 / p95 | 79 / 325 ms, falls behind | **28 / 32 ms** |
-| CPU cores busy | 8.7 | **1.1** |
+| CPU cores busy | 7.9 | **1.2** |
 | Energy per frame, on battery | 1009 mJ | **326 mJ** |
 
 The baseline is the small model as most people would run it: PyTorch on the CPU. Moved to the
@@ -69,12 +69,12 @@ arrival to its mask ([`docs/npu/live.jsonl`](docs/npu/live.jsonl)).
 
 | Live, 30 fps | IoU | p10 | Latency p50 / p95 | CPU cores | Peak memory |
 |---|---|---|---|---|---|
-| YOLO11n every frame, CPU (PyTorch) | 0.756 | 0.605 | 79 / 325 ms, falls behind | 8.7 | 1150 MB |
-| **YOLO11m INT8 288x512 every frame, NPU** | **0.771** | **0.641** | **28 / 32 ms** | **1.1** | **1156 MB** |
-| YOLO11m INT8 288x512 every 2nd frame + flow, NPU | 0.761 | 0.635 | 26 / 34 ms | 0.9 | 1163 MB |
-| YOLO11m INT8 384x640 every 2nd frame + flow, NPU | 0.772 | 0.635 | 37 / 48 ms | 1.1 | 1198 MB |
-| YOLO11m INT8 384x640 every frame, NPU | 0.781 | 0.646 | 236 / 494 ms, falls behind | 1.4 | 1193 MB |
-| YOLO11m INT8 288x512 every 2nd frame, catch-up warp, NPU | 0.703 | 0.520 | 11 / 485 ms | 2.3 | 1159 MB |
+| YOLO11n every frame, CPU (PyTorch) | 0.756 | 0.605 | 79 / 325 ms, falls behind | 7.9 | 1150 MB |
+| **YOLO11m INT8 288x512 every frame, NPU** | **0.771** | **0.641** | **28 / 32 ms** | **1.2** | **1156 MB** |
+| YOLO11m INT8 288x512 every 2nd frame + flow, NPU | 0.761 | 0.635 | 26 / 34 ms | 0.7 | 1163 MB |
+| YOLO11m INT8 384x640 every 2nd frame + flow, NPU | 0.772 | 0.635 | 37 / 48 ms | 0.9 | 1198 MB |
+| YOLO11m INT8 384x640 every frame, NPU | 0.781 | 0.646 | 236 / 494 ms, falls behind | 1.2 | 1193 MB |
+| YOLO11m INT8 288x512 every 2nd frame, catch-up warp, NPU | 0.703 | 0.520 | 11 / 485 ms | 1.0 | 1159 MB |
 
 ### Recorded video
 
@@ -83,14 +83,21 @@ the frames before it ([`docs/npu/results.jsonl`](docs/npu/results.jsonl)). Input
 
 | Recorded | IoU | p10 | ms / frame | CPU cores | Peak memory |
 |---|---|---|---|---|---|
-| YOLO11n every frame, CPU (PyTorch) | 0.756 | 0.605 | 35.9 | 8.7 | 1154 MB |
-| YOLO11m INT8 every 3rd frame + flow, CPU (serial, week 5) | 0.766 | 0.626 | 29.8 | 3.3 | 816 MB |
-| YOLO11m FP32 every 3rd frame + flow, iGPU (DirectML) | 0.766 | 0.629 | 24.5 | 2.1 | 1123 MB |
-| **YOLO11m INT8 every 3rd frame + flow, NPU** | **0.762** | **0.623** | **14.7** | **2.5** | **1199 MB** |
-| YOLO11m INT8 every 2nd frame + flow, NPU | 0.772 | 0.635 | 20.5 | 1.9 | 1200 MB |
-| YOLO11m INT8 every frame, NPU | 0.781 | 0.646 | 38.8 | 1.4 | 1194 MB |
+| YOLO11n every frame, CPU (PyTorch) | 0.756 | 0.605 | 35.9 | 7.9 | 1154 MB |
+| YOLO11m INT8 every 3rd frame + flow, CPU (serial, week 5) | 0.766 | 0.626 | 29.8 | 3.1 | 816 MB |
+| YOLO11m FP32 every 3rd frame + flow, iGPU (DirectML) | 0.766 | 0.629 | 24.5 | 2.1* | 1123 MB |
+| **YOLO11m INT8 every 3rd frame + flow, NPU** | **0.762** | **0.623** | **14.7** | **1.9** | **1199 MB** |
+| YOLO11m INT8 every 2nd frame + flow, NPU | 0.772 | 0.635 | 20.5 | 1.7 | 1200 MB |
+| YOLO11m INT8 every frame, NPU | 0.781 | 0.646 | 38.8 | 1.2 | 1194 MB |
 
 With the same look-ahead as the NPU rows, the CPU pipeline takes 27.2 ms per frame.
+
+CPU cores in both tables were re-measured plugged in on 2026-12-11, after a fix that stopped
+the count from including JPEG decoding and scoring between clips; the other columns are from
+the original runs ([`docs/npu/cpu_rerun.jsonl`](docs/npu/cpu_rerun.jsonl)). \*The iGPU row was
+not re-run and still uses the old count, which usually ran about 0.2 cores high and up to 0.8. In the re-run, the
+288x512 every-frame config kept up at 30 fps with a 31 ms median latency (28 ms originally),
+and the catch-up config scored 0.727 IoU (0.703 originally); catch-up is timing-sensitive.
 
 ### Energy
 

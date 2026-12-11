@@ -14,7 +14,7 @@ energy, for each strategy run with the real models (no caches).
     # 4. energy per frame of whole configs over the 36 DAVIS clips (run_npu_async.py specs),
     #    3 rounds in rotated order after a 2-min idle baseline (README "Energy per frame")
     python scripts/bench_pipeline.py e2e data/DAVIS --davis --specs docs/energy/specs.json \
-        --power hwinfo:C:/Users/anshi/Desktop/DLSS/hwinfo.csv --idle 120 --repeats 3 --out runs/energy.json
+        --power hwinfo:C:/logs/hwinfo.csv --idle 120 --repeats 3 --out runs/energy.json
 
 Every strategy processes the same frames (the clip, looped) for at least --seconds of wall
 time. ms/frame is wall clock over all frames, single stream, models already loaded and warmed.
@@ -425,6 +425,9 @@ def run_davis_specs(a, specs):
             spec = dict(spec)
             py = spec.pop("python", None) or sys.executable
             py = py if Path(py).is_absolute() else str(ROOT / py)
+            if not Path(py).exists():
+                raise SystemExit(f"interpreter {py} for {spec.get('label', spec)} not found: create that venv "
+                                 "(docs/reproduce.md for .venv, docs/laptop.md for .venv-npu) or edit \"python\" in the specs")
             tmp = log.with_name(log.stem + ".tmp.jsonl")
             tmp.unlink(missing_ok=True)
             cmd = [py, str(ROOT / "scripts/run_npu_async.py"), a.clip, "--spec", json.dumps(spec), "--windows",

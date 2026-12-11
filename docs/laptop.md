@@ -65,14 +65,30 @@ Windows ML. `keyframe_lab/winml_eps.py` does that (once, ~30 s) and registers it
 Runtime; `ort_seg.make_session(..., "npu")` falls back to it when the Ryzen AI conda env's
 provider isn't there. Python 3.10 to 3.12:
 
+First export the NPU-safe INT8 model. Export needs Ultralytics, PyTorch and ONNX Runtime's
+quantizer, so run it in the main venv from [`reproduce.md`](reproduce.md), not the NPU venv:
+
+```powershell
+.venv\Scripts\activate; pip install -e ".[accel]"
+python scripts\export_onnx.py --models m --imgsz 384 640 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl
+python scripts\export_onnx.py --models m --imgsz 288 512 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl  # live config
+deactivate
+```
+
+Then the NPU venv. `--no-deps` installs the `keyframe_lab` package itself (so every script can
+import it) without pulling PyTorch and Ultralytics, which the NPU path doesn't use:
+
 ```powershell
 py -V:3.11 -m venv .venv-npu; .venv-npu\Scripts\activate
 pip install onnxruntime-windowsml "wasdk-Microsoft.Windows.AI.MachineLearning[all]==1.8.260508005" `
   "wasdk-Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap[all]==1.8.260508005" `
   numpy opencv-python onnx pandas psutil pillow
-# NPU-safe INT8 (export itself needs ultralytics + torch, any env)
-python scripts\export_onnx.py --models m --imgsz 384 640 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl
+pip install --no-deps -e .
+python -c "import keyframe_lab.ort_seg as o; print(o.make_session('weights/yolo11m-seg_384x640_int8_npu.onnx', 'npu').get_providers())"
 ```
+
+The last line should list `VitisAIExecutionProvider` first; the first call compiles the model
+(minutes, see below).
 
 The wasdk packages must match the installed Windows App Runtime (1.8 here). With the Ryzen AI
 Software conda env instead, the same `--device npu` uses its provider directly.

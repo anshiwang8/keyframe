@@ -61,11 +61,30 @@ class AsyncKeyframePipeline:
         n = self.n
         q: queue.Queue = queue.Queue(maxsize=2 * n + 2)
         done = object()
+        stop = threading.Event()
+
+        class _Failed:  # carries an exception from the reader thread to the main loop
+            def __init__(self, exc):
+                self.exc = exc
+
+        def put(item):  # gives up once the consumer is gone, so the thread can't block forever
+            while not stop.is_set():
+                try:
+                    q.put(item, timeout=0.1)
+                    return True
+                except queue.Full:
+                    pass
+            return False
 
         def reader():
-            for f in frames:
-                q.put(f)
-            q.put(done)
+            try:
+                for f in frames:
+                    if not put(f):
+                        return
+            except BaseException as e:  # noqa: BLE001 - re-raised in the main loop
+                put(_Failed(e))
+                return
+            put(done)
 
         threading.Thread(target=reader, daemon=True).start()
         buf: deque = deque()  # (t, frame, future|None) read but not yet emitted
@@ -80,6 +99,8 @@ class AsyncKeyframePipeline:
                 if f is done:
                     eof = True
                     break
+                if isinstance(f, _Failed):
+                    raise RuntimeError("frame reader failed") from f.exc
                 fut = self.pool.submit(self._heavy, f) if t_read % n == 0 else None
                 if fut is not None:
                     futs[t_read] = fut
@@ -88,25 +109,30 @@ class AsyncKeyframePipeline:
 
         soft = prev_g = None
         t = 0
-        while True:
-            fill(t + n)  # keep the next keyframe in flight while frames t .. t+n-1 are warped
-            if not buf:
-                break
-            t, frame = buf.popleft()
-            t0 = time.perf_counter()
-            g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            key = t % n == 0
-            wait = 0.0
-            if key:
-                tw = time.perf_counter()
-                soft = futs.pop(t).result()
-                wait = (time.perf_counter() - tw) * 1e3
-                self.wait_ms.append(wait)
-            else:
-                soft = self._warp(soft, g, prev_g)
-            prev_g = g
-            yield soft > 0.5, {"t": t, "keyframe": key, "ms": (time.perf_counter() - t0) * 1e3, "wait_ms": wait}
-            t += 1
+        try:
+            while True:
+                fill(t + n)  # keep the next keyframe in flight while frames t .. t+n-1 are warped
+                if not buf:
+                    break
+                t, frame = buf.popleft()
+                t0 = time.perf_counter()
+                g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                key = t % n == 0
+                wait = 0.0
+                if key:
+                    tw = time.perf_counter()
+                    soft = futs.pop(t).result()
+                    wait = (time.perf_counter() - tw) * 1e3
+                    self.wait_ms.append(wait)
+                else:
+                    soft = self._warp(soft, g, prev_g)
+                prev_g = g
+                yield soft > 0.5, {"t": t, "keyframe": key, "ms": (time.perf_counter() - t0) * 1e3, "wait_ms": wait}
+                t += 1
+        finally:  # error or early exit: release the reader and drop keyframes nobody will read
+            stop.set()
+            for fut in futs.values():
+                fut.cancel()
 
     # ------------------------------------------------------------ live: causal catch-up
     def _run_causal(self, frames):
