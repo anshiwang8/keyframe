@@ -90,7 +90,9 @@ machine.
 ### Live camera
 
 Frames are fed at 30 fps with no look-ahead, as from a webcam. Latency is from a frame's
-arrival to its mask ([`docs/npu/live.jsonl`](docs/npu/live.jsonl)).
+arrival to its mask ([`docs/npu/live.jsonl`](docs/npu/live.jsonl)). These are Stage 6 runs,
+before edge snapping and the refiner; bold marks the Stage 6 pick. Keyframe, the current
+recommendation, is in the [Stage 7 table](#stage-7-edge-snapping-and-an-npu-refiner).
 
 | Live, 30 fps | IoU | p10 | Latency p50 / p95 | CPU cores | Peak memory |
 |---|---|---|---|---|---|
@@ -107,6 +109,7 @@ arrival to its mask ([`docs/npu/live.jsonl`](docs/npu/live.jsonl)).
 
 The pipeline can read ahead, so the NPU computes the next keyframe while the CPU propagates
 the frames before it ([`docs/npu/results.jsonl`](docs/npu/results.jsonl)). Inputs are 384x640.
+Stage 6 runs, no edge snapping or refiner; bold marks the fastest recorded setup.
 
 | Recorded | IoU | p10 | ms / frame | CPU cores | Peak memory |
 |---|---|---|---|---|---|
@@ -131,7 +134,8 @@ and the catch-up config scored 0.727 IoU (0.703 originally); catch-up is timing-
 
 Whole-laptop energy per frame on battery, above a 2-minute idle baseline (23.3 W), from
 HWiNFO sensor logs; mean ± spread of 3 runs in rotated order
-([`docs/energy`](docs/energy/README.md)).
+([`docs/energy`](docs/energy/README.md)). Stage 6 session, before edge snapping and the
+refiner; Keyframe's energy is in the [Stage 7 table](#stage-7-edge-snapping-and-an-npu-refiner).
 
 | On battery | IoU | Energy / frame | CPU package / frame | NPU power |
 |---|---|---|---|---|
@@ -243,24 +247,32 @@ serial pipeline's, so accuracy can be scored from cached masks. The cost is late
 ready about N frames plus one model call after its frame, which is fine for files and not for
 a camera.
 
-### Live camera: blocking pipeline
+### Live camera: blocking pipeline (Keyframe)
 
 ```mermaid
 flowchart LR
-    C["camera frame t<br/>30 fps"] --> Q{"keyframe?<br/>every Nth frame;<br/>N=1: every frame"}
+    C["camera frame t<br/>30 fps"] --> Q{"keyframe?<br/>every 3rd frame"}
     Q -- "yes" --> NPU["YOLO11m-seg INT8 on the NPU<br/>288x512, wait for the result"]
+    NPU --> SK["edge snap<br/>(guided filter)"]
     Q -- "no" --> F["DIS flow inside the<br/>mask's grown box (CPU)"]
-    F --> W["warp the previous mask"]
-    NPU --> M["mask for frame t"]
-    W --> M
-    M -. "previous mask" .-> F
+    F --> W["warp the previous mask,<br/>then edge snap"]
+    W --> R["refiner, INT8<br/>on the NPU"]
+    SK --> M["mask for frame t"]
+    R --> M
+    SK -. "previous mask" .-> F
+    W -. "previous mask<br/>(unrefined)" .-> F
 ```
 
 With no look-ahead, the loop waits for the NPU on keyframes. At 288x512 one NPU call takes
-about 28 ms end to end, inside the 33 ms frame budget, so N=1 (no flow at all) is the most
-accurate live setting. The alternative, a non-blocking catch-up pipeline that warps a late
-keyframe result forward through the buffered flows (Li et al., CVPR 2018), never waits but
-scored lower (last row of the live table).
+about 28 ms end to end, inside the 33 ms frame budget. Keyframe (Stage 7) calls it on every 3rd
+frame and fills the frames between with the warped, snapped and refined mask, which scores the
+same 0.791 IoU as running the model on every frame with the snap, on fewer CPU cores and less
+energy. Keyframes still block the loop, so p95 latency is higher (186 ms on battery).
+
+*Historical (Stage 6, before edge snapping and the refiner):* N=1 (no flow at all) was the most
+accurate live setting, 0.771 IoU, and keyframing only traded IoU for energy. The alternative, a
+non-blocking catch-up pipeline that warps a late keyframe result forward through the buffered
+flows (Li et al., CVPR 2018), never waits but scored lower (last YOLO11m row of the live table).
 
 ### Optical-flow mask propagation
 
@@ -294,25 +306,42 @@ Details: [`docs/stage4`](docs/stage4/README.md), [`docs/lean`](docs/lean/README.
 ### Learned refiner
 
 A warped mask drifts: its edges lag the person and errors pile up with each frame since the
-keyframe. A small network that corrects the warped mask could buy back that accuracy without
-another keyframe. Two versions were trained against the big model's masks:
+keyframe. A small network that corrects the warped mask can buy back that accuracy without
+another keyframe. Three refiners were trained. The Stage 7 one is part of Keyframe, the
+recommended pipeline; the Stage 4 and Stage 5 ones are historical and not used by it.
 
-| | Refiner (Stage 4) | Refiner lite (Stage 5) |
-|---|---|---|
-| Size | 118k-parameter U-Net | 16k parameters |
-| Input | current frame, warped mask, forward-backward flow confidence, at 256x144 | 96x96 crop around the mask, edge band only, no confidence input |
-| Output | correction to the warped mask's logit, upsampled and added at full resolution, so sharp edges survive where there is nothing to fix | correction inside the edge band |
-| Cost per frame | 14.7 ms, plus 37 ms for the reverse flow its confidence input needs | 2.8 ms (ONNX Runtime) |
-| Gain at N=4 / 8 / 16 | +0.006 / +0.025 / +0.056 IoU | +0.001 / +0.009 / +0.015 IoU (N=4 / 8 / 12) |
+| | Refiner (Stage 4, historical) | Refiner lite (Stage 5, historical) | Keyframe refiner (Stage 7, current) |
+|---|---|---|---|
+| Network | 118k-parameter U-Net | 16k-parameter U-Net (`RefinerLite`) | Same `RefinerLite` network, retrained |
+| Input | current frame, warped mask, forward-backward flow confidence, at 256x144 | RGB frame + warped soft mask, 96x96 crop around the mask, no confidence input | Same as Stage 5, but the warped mask has already been edge-snapped |
+| Output | correction to the warped mask's logit, upsampled and added at full resolution, so sharp edges survive where there is nothing to fix | logit correction inside the mask's edge band only | Same as Stage 5 |
+| Trained on | YOLO11x-seg keyframes, YOLO11x-seg masks as target | YOLO11x-seg keyframes, YOLO11x-seg masks as target | YOLO11m-seg INT8 288x512 NPU keyframes, snapped chain as input, DAVIS hand labels as target (28 train clips) |
+| Runs on | PyTorch, CPU | ONNX Runtime, CPU | ONNX Runtime INT8 (QDQ) on the NPU |
+| Cost per frame | 14.7 ms, plus 37 ms for the reverse flow its confidence input needs | 2.8 ms | 0.6 ms per NPU call (1.8 ms FP32 on the CPU) |
+| Gain on DAVIS val clips | +0.006 / +0.025 / +0.056 IoU at N=4 / 8 / 16 | +0.001 / +0.009 / +0.015 IoU at N=4 / 8 / 12 | +0.004 / +0.007 / +0.016 IoU at N=2 / 3 / 8, on top of the snap |
+| Weights | `models/refiner.pt` | `models/refiner_lite.{pt,onnx}` | `models/refiner_lite_m288snap{.onnx,_int8.onnx,.json}` |
 
-The Stage 4 refiner helps more the further a frame is from its keyframe and lifts the worst
-frames most (p10 0.470 to 0.548 at N=8), but the +46 ms per frame costs more than calling the
-keyframe model more often. The lite version cuts the cost by 16x and raises edge-pixel
-accuracy from 0.72 to 0.86 on held-out training clips, yet adds at most 0.015 IoU on DAVIS
-validation clips, worth +0.005 to +0.01 at equal compute and only at N of 8 or more. Neither is
-in the final pipeline: at the short keyframe spacings the NPU allows (N of 1 to 3), there is
-little drift left to correct. Gains are on the 8 DAVIS validation clips, with the refiners
-trained on 28 training clips. Weights are in [`models/`](models/); details in
+**Historical conclusion (stages 4 and 5, before edge snapping).** The Stage 4 refiner helps
+more the further a frame is from its keyframe and lifts the worst frames most (p10 0.470 to
+0.548 at N=8), but its +46 ms per frame cost more than calling the keyframe model more often.
+The lite version cut the cost by 16x and raised edge-pixel accuracy from 0.72 to 0.86 on
+held-out training clips, yet added at most 0.015 IoU on DAVIS validation clips, worth +0.005 to
++0.01 at equal compute and only at N of 8 or more. At that point neither was worth keeping:
+at the short keyframe spacings the NPU allows (N of 1 to 3) there was little drift left to
+correct. That conclusion held for the Stage 6 pipelines and is superseded for Stage 7.
+
+**Current (Stage 7).** Two things changed. First, the guided-filter snap fixes the soft,
+upsampled edges of the NPU model's masks, so what is left for a refiner is a different error
+than before. Second, the refiner is now trained on exactly what it sees at run time: the NPU
+model's keyframes, the snapped chain, and DAVIS labels instead of the big model's masks. A
+refiner trained on the unsnapped chain is worse than the snap alone at N of 4 or less and
+breaks when fed snapped masks (0.765 at N=2), so the snap settings and the refiner must stay
+in sync. Running it as INT8 on the NPU makes it nearly free for the CPU (0.6 ms per call). In
+Keyframe it runs on every in-between frame, after the warp and snap; keyframe masks are
+snapped but not refined, and the next warp starts from the unrefined snapped mask
+([`keyframe_lab/eff.py`](keyframe_lab/eff.py) `EffPipeline`). With the snap, it lifts live IoU
+at N=3 from 0.768 to 0.791. The refiner's all-clip numbers include its 28 training clips; on
+the 8 held-out clips Keyframe scores 0.800. Details in [`docs/eff`](docs/eff/README.md#training-options),
 [`docs/stage4`](docs/stage4/README.md) and [`docs/lean`](docs/lean/README.md).
 
 ### NPU acceleration
@@ -365,8 +394,9 @@ per-clip decisions: [`docs/stage2/sequences.csv`](docs/stage2/sequences.csv).
   through PyTorch. The VitisAI runtime and compiled model add about 380 MB over the same
   pipeline on the CPU (816 MB).
 - **Look-ahead isn't available live.** The 14.7 ms recorded result reads keyframes ahead.
-  Live, keyframing every 3rd frame with catch-up warping scores 0.732 IoU at 24 fps, below the
-  small model.
+  Live, keyframes block the loop instead: Keyframe's median latency is 27 ms but its p95 is
+  186 ms on battery. (Historical, Stage 6: without the snap and refiner, keyframing every 3rd
+  frame with catch-up warping scored 0.732 IoU at 24 fps, below the small model.)
 - **Occlusion breaks propagation.** A warped mask can't know the person went behind something,
   and a person who enters after a keyframe is missing until the next one. With a keyframe every
   8th frame, IoU on occlusion frames is 0.417 vs 0.708 on normal frames
@@ -422,28 +452,111 @@ NPU environment (Windows, separate venv): see
 [`docs/laptop.md`](docs/laptop.md#2b-npu-windows-ml-no-ryzen-ai-installer-needed). The first
 NPU session for a model compiles it, which takes minutes; later runs load the cache.
 
+### Formatting and linting
+
+Python under `keyframe_lab/`, `scripts/` and `tests/` is formatted and linted with
+[Ruff](https://docs.astral.sh/ruff/) (configured in `pyproject.toml`: Python 3.10+, 100-character
+lines, rules `E4`, `E7`, `E9`, `F` and `I`). Ruff is in the `dev` extra; it needs none of the ML
+dependencies, so `pip install "ruff==0.16.9"` alone is enough:
+
+```bash
+ruff format keyframe_lab scripts tests          # format in place
+ruff check --fix keyframe_lab scripts tests     # lint, and fix import order
+ruff format --check keyframe_lab scripts tests && ruff check keyframe_lab scripts tests   # what CI runs
+```
+
+CI ([`.github/workflows/lint.yml`](.github/workflows/lint.yml)) runs the last line on every
+push and pull request.
+
 ## Usage
 
-Export the NPU model, then run it on the DAVIS clips at camera rate (in the NPU venv):
+### Recommended: Keyframe on the NPU, live at 30 fps
+
+Keyframe runs YOLO11m-seg INT8 at 288x512 on the NPU on every 3rd frame, DIS flow (ultrafast,
+inside the mask's box) on the CPU in between, guided-filter edge snapping on every mask, and
+the INT8 refiner on the NPU. It is `scripts/run_npu_async.py` with `"mode":"eff"`, the exact
+spec behind the Stage 7 live and battery rows ([`docs/eff/energy_specs.json`](docs/eff/energy_specs.json)).
+
+**Environment.** Windows 11 24H2 or later on a Ryzen AI laptop with an XDNA 2 NPU and the AMD
+NPU driver, plus two venvs ([`docs/laptop.md`](docs/laptop.md#2b-npu-windows-ml-no-ryzen-ai-installer-needed)):
+
+- `.venv`, the main venv from [Installation](#installation) (`pip install -e ".[dev,accel]"`),
+  with PyTorch and Ultralytics, for exporting the model and caching DAVIS masks.
+- `.venv-npu` (Python 3.10 to 3.12), with `onnxruntime-windowsml`, the Windows App Runtime
+  1.8 `wasdk` packages, NumPy, OpenCV, ONNX, pandas, psutil and Pillow, and the package
+  installed with `pip install --no-deps -e .`. No PyTorch: the refiner loads through ONNX
+  Runtime only.
+
+**Files it needs.**
+
+| File | Where it comes from |
+|---|---|
+| `weights/yolo11m-seg_288x512_int8_npu.onnx` | `scripts/export_onnx.py` from `weights/yolo11m-seg.pt` (step 1) |
+| `models/refiner_lite_m288snap.json`, `models/refiner_lite_m288snap.onnx` | in the repo; the `"refiner"` path's `.json` and `.onnx` siblings are read, the `.pt` itself isn't needed |
+| `models/refiner_lite_m288snap_int8.onnx` | in the repo; the copy that runs on the NPU (`"refiner_onnx"`) |
+| `runs/davis/<clip>/yolo11x-seg.npz` | `scripts/cache_davis.py` from `weights/yolo11x-seg.pt` (step 2); only used to decide which DAVIS objects are people when scoring |
+| `data/DAVIS/` | DAVIS 2017 trainval 480p, see [Installation](#installation) |
+
+**Steps** (PowerShell, from the repo root):
 
 ```powershell
+# 1. Export the NPU-safe INT8 model at 288x512 (main venv)
+.venv\Scripts\activate
 python scripts\export_onnx.py --models m --imgsz 288 512 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl
-python scripts\cache_davis.py data\DAVIS          # YOLO11x masks pick which DAVIS objects are people
+# 2. Cache YOLO11x masks, used only to pick which DAVIS objects are people (main venv)
+python scripts\cache_davis.py data\DAVIS --weights weights\yolo11x-seg.pt
+deactivate
+
+# 3. Run Keyframe on the 36 DAVIS person clips, frames paced at 30 fps (NPU venv)
+.venv-npu\Scripts\activate
+python scripts\run_npu_async.py data\DAVIS --spec '{"mode":"eff","n":3,"snap":0.001,"snap_r":8,"snap_key":true,"refiner":"models/refiner_lite_m288snap.pt","refiner_onnx":"models/refiner_lite_m288snap_int8.onnx","refiner_device":"npu","heavy":"weights/yolo11m-seg_288x512_int8_npu.onnx","device":"npu","pace_fps":30}'
+```
+
+What the spec fields do (all read in `build()` in [`scripts/run_npu_async.py`](scripts/run_npu_async.py)):
+`"n":3` keyframe every 3rd frame; `"snap":0.001` and `"snap_r":8` guided-filter eps and
+radius; `"snap_key":true` also snaps the keyframe masks; `"refiner"` / `"refiner_onnx"` /
+`"refiner_device":"npu"` load the refiner and run its INT8 copy on the NPU; `"heavy"` and
+`"device":"npu"` pick the keyframe model and run it through the VitisAI execution provider;
+`"pace_fps":30` feeds frames like a camera, with no look-ahead. Flow defaults to DIS ultrafast
+inside the mask's box (`"flow":"ultrafast@1+roi"`).
+
+The first NPU session for each ONNX file compiles it into `runs\vitisai_cache` (minutes); later
+runs load the cache. Each run appends one JSON line (IoU, p10, ms/frame, latency p50/p95, CPU
+cores, peak memory, providers) to `runs/npu_async/results.jsonl`; check that `providers` lists
+`VitisAIExecutionProvider` first. The `--spec` quoting above needs PowerShell 7.3 or later;
+Windows PowerShell 5.1 strips the inner double quotes, so there escape each one as `\"`.
+
+### Baselines and earlier pipelines
+
+These are the comparison rows in the tables, not the recommendation. All use the NPU venv
+unless noted, and the same files as above.
+
+YOLO11m on the NPU on every frame, live (Stage 6 live best, no snap):
+
+```powershell
 python scripts\run_npu_async.py data\DAVIS --spec '{"mode":"sync","pace_fps":30,"heavy":"weights/yolo11m-seg_288x512_int8_npu.onnx","device":"npu","n":1}'
 ```
 
-Recorded-video keyframing on the NPU, every 3rd frame:
+Recorded-video keyframing on the NPU with look-ahead, every 3rd frame (Stage 6, 384x640, no
+snap or refiner):
 
 ```powershell
-python scripts\export_onnx.py --models m --imgsz 384 640 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl
+python scripts\export_onnx.py --models m --imgsz 384 640 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl   # main venv
 python scripts\run_npu_async.py data\DAVIS --spec '{"mode":"async","heavy":"weights/yolo11m-seg_384x640_int8_npu.onnx","device":"npu","n":3}'
 ```
 
-Each run appends one JSON line (IoU, p10, ms/frame, latency, CPU cores, peak memory) to
-`runs/npu_async/results.jsonl`. Other spec fields: `"mode":"tiny"` for the small-model
-baseline, `"device":"cpu"` or `"dml"`, `"causal":true` for the catch-up variant.
+Small-model baseline, YOLO11n on every frame in PyTorch on the CPU (main venv, needs
+`weights/yolo11n-seg.pt`):
 
-Webcam demo (CPU, Stage 3 pipeline, three panels with live graphs):
+```powershell
+python scripts\run_npu_async.py data\DAVIS --spec '{"mode":"tiny","pace_fps":30}'
+```
+
+Other spec fields: `"device":"cpu"` or `"dml"` for the keyframe model, `"causal":true` with
+`"mode":"async"` for the catch-up variant, `"snap":0.001` on `"mode":"tiny"` for the small
+model with the same edge snap.
+
+Webcam demo (historical CPU pipeline from Stage 3, not Keyframe; three panels with live graphs):
 
 ```bash
 python scripts/live.py                              # people
@@ -471,7 +584,7 @@ keyframe_lab/    library: models, DIS flow and warping, strategies, caches, eval
                  ONNX Runtime segmenter (CPU / DirectML / VitisAI), NPU pipeline
 scripts/         one script per experiment, benchmarks, video renderer, charts
 docs/            write-up per stage, with the CSV/JSON behind every table and chart
-models/          trained refiner weights (stages 4 and 5)
+models/          trained refiner weights (stages 4 and 5, and the Stage 7 Keyframe refiner)
 tests/           pytest suite
 ```
 
