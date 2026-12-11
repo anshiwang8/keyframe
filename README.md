@@ -8,8 +8,8 @@ from week 6, on the laptop's NPU.
 
 Status: weeks 1 to 6 done. Weeks 1 to 5 were measured on a 4-core cloud x86 CPU (no GPU),
 854x480 DAVIS frames. Week 6 moved the keyframe model onto the NPU of a Ryzen AI 7 350 laptop
-and re-measured everything there, recorded video and a live camera feed. Nothing is estimated.
-Power is not measured yet.
+and re-measured everything there, recorded video and a live camera feed, then measured energy
+per frame on battery. Nothing is estimated.
 
 ## Results in one screen
 
@@ -36,15 +36,30 @@ warps on the CPU):
 | m INT8 on NPU at 288x512, keyframe every 2nd frame | 0.761 | 0.635 | 26 / 34 ms | 0.8 | 1162 MB |
 | m INT8 on NPU at 288x512, N=2, catch-up warp | 0.740 | 0.602 | 11 / 485 ms | 0.9 | 1163 MB |
 
+**Energy per frame on battery** (HWiNFO, above a 2-minute idle baseline, mean of 3 runs;
+"system" is the battery's discharge rate, so the whole laptop):
+
+| Laptop, on battery | IoU | ms/frame | system mJ/frame | CPU package mJ/frame | system W |
+|---|---|---|---|---|---|
+| Small model every frame, live 30 fps (reference) | 0.756 | 63.6 (falls behind) | 1009 | 760 | 39.2 |
+| **NPU 288x512 every frame, live 30 fps** | **0.771** | **33.4** | **326** | **215** | **33.1** |
+| NPU 288x512, keyframe every 2nd frame, live 30 fps | 0.761 | 33.1 | 249 | 133 | 30.8 |
+| Keyframe on CPU, N=3, recorded (week 5 best) | 0.766 | 32.1 | 480 | 389 | 38.3 |
+| **Keyframe on NPU, N=3, recorded** | **0.762** | **15.8** | **170** | **122** | **34.1** |
+
 - **Recorded video: NPU keyframing beats the small model on speed and accuracy.** Every 3rd
   frame: 14.7 vs 35.9 ms/frame (2.4x faster) at 0.762 vs 0.756 IoU, on about a quarter of the
   CPU. Every 2nd frame buys +0.016 IoU and better bad frames for 20.5 ms.
 - **Live, the NPU is fast enough to skip keyframing.** YOLO11m on the NPU at 288x512 on every
   frame scores 0.771 IoU at 28 ms median latency on one CPU core and keeps up at 30 fps (p95
   32 ms). The small model needs 8 cores, has 35 ms latency at 24 fps, and falls behind at 30.
-- **Live keyframing now only saves CPU (and probably power).** A keyframe every 2nd frame
-  gives 0.761 IoU on 0.8 cores instead of 1.0. Whether that saves energy is the open question;
-  see [Energy](#efficiency-measured-no-estimates).
+- **The NPU uses about a third of the small model's energy per frame.** Live, NPU every frame
+  is 326 vs 1009 mJ/frame for the whole laptop (3.1x less) at higher IoU. On battery the small
+  model also slows to 63.6 ms/frame, about 1 s behind a 30 fps camera; the NPU doesn't slow down.
+- **Live keyframing saves energy, at a small accuracy cost.** A keyframe every 2nd frame cuts
+  energy by another 24% (249 mJ/frame) for -0.010 IoU. For recorded video, NPU keyframing at N=3
+  is the cheapest config of all: 170 mJ/frame, 2.8x less than the same pipeline on the CPU.
+  Details in [Energy per frame](#energy-per-frame-on-battery).
 - **Catch-up warp did not close the live gap.** Warping late keyframe results forward to the
   current frame gives tiny median latency but 0.73 to 0.74 IoU, below the small model, and
   latency spikes at 30 fps when the warps and the NPU worker's Python pre/post compete for the
@@ -55,7 +70,10 @@ Limits, stated plainly:
 - **Memory is a tie, not a win.** The NPU process peaks at 1.15 to 1.2 GB, the same as the small
   model through PyTorch. The VitisAI runtime and its compiled model cost about 380 MB more than
   the same pipeline on the CPU (816 MB).
-- **Power is not measured.** "Fewer cores busy" is a proxy, not joules.
+- **Energy is one laptop, one session, on battery.** Idle is high (23 W for the whole laptop,
+  screen on), the power limits drift down as the battery drains, and the run that started at 30%
+  battery (where Windows Energy Saver turns on) was dropped. The spread across runs is in
+  [Energy per frame](#energy-per-frame-on-battery).
 - **Offline vs live.** The 14.7 ms recorded-video number reads keyframes ahead. Live, without
   look-ahead, keyframing at N=3 drops to 0.732 IoU, which is why the live winner is "NPU every
   frame", not keyframing.
@@ -286,6 +304,69 @@ python scripts\run_npu_async.py data\DAVIS --spec '{"mode":"sync","pace_fps":30,
 
 All rows: [`docs/npu/results.jsonl`](docs/npu/results.jsonl). `keyframe_lab/npu_async.py` has
 the pipeline (look-ahead and live), `scripts/run_npu_async.py` the runner.
+
+### Energy per frame (on battery)
+
+Measured with HWiNFO64 logging its sensors every ~108 ms, on battery, Balanced power plan,
+screen on, lid open. Same 36 clips. First a 2-minute idle baseline, then each config 3 times,
+with the order rotated each round and 20 s of rest between runs, one at a time. Power is
+averaged only over the time the pipeline spends inside the clips, so JPEG decoding and model
+loading between clips don't count. Net mJ/frame = (mean power - idle power) x time in the clips
+/ frames. "Package" is HWiNFO's CPU Package Power (CPU cores, iGPU, NPU and SoC on one chip).
+"System" is the battery's discharge rate (HWiNFO "Charge Rate"), which covers the whole laptop,
+screen included. The live rows are paced at 30 fps (about 80 s of camera time); the recorded
+rows run flat out.
+
+Idle baseline: package 15.3 W, whole system 23.3 W.
+
+| Config (on battery) | runs | ms/frame | IoU | system mJ/frame (net) | package mJ/frame (net) | system W | package W | NPU W | CPU cores |
+|---|---|---|---|---|---|---|---|---|---|
+| Small (YOLO11n-seg) every frame, CPU, live 30 fps | 3 | 63.6 | 0.756 | 1009 ± 70 | 760 ± 103 | 39.2 | 27.3 | 0.00 | 8.2 |
+| **NPU m INT8 288x512 every frame, live 30 fps** | 2 | 33.4 | 0.771 | **326 ± 15** | **215 ± 3** | 33.1 | 21.7 | 1.10 | 1.5 |
+| NPU m INT8 288x512, every 2nd frame + warp, live 30 fps | 3 | 33.1 | 0.761 | 249 ± 6 | 133 ± 18 | 30.8 | 19.3 | 0.74 | 1.3 |
+| **NPU m INT8 384x640, N=3, recorded (async look-ahead)** | 3 | 15.8 | 0.762 | **170 ± 16** | **122 ± 8** | 34.1 | 23.1 | 0.90 | 3.0 |
+| CPU keyframe (week 5 best): m INT8 384x640, N=3, recorded | 3 | 32.1 | 0.766 | 480 ± 10 | 389 ± 22 | 38.3 | 27.4 | 0.00 | 3.2 |
+
+- **Live: the NPU every frame takes 3.1x less energy per frame than the small model** (326 vs
+  1009 mJ for the whole laptop, 215 vs 760 for the chip), with better IoU (0.771 vs 0.756).
+- **Battery power limits hurt the small model, not the NPU.** The small model through PyTorch
+  slows from 35.9 ms/frame plugged in to 63.6 on battery (8 cores at lower clocks), so live it
+  runs about 1 s behind. The NPU configs barely slow down (recorded N=3: 15.8 vs 14.7 ms; the
+  live ones still keep up at 30 fps), and the CPU keyframe pipeline goes from 29.8 to 32.1 ms.
+- **A keyframe every 2nd frame saves another 24%** of whole-laptop energy (249 vs 326 mJ/frame)
+  and 38% of the chip's, for 0.010 IoU.
+- **For recorded video, NPU keyframing (N=3) is the cheapest config:** 170 mJ/frame, 2.8x less
+  than the same pipeline with the model on the CPU and 5.9x less than the small model. It draws
+  more power than the live runs (34 W) because it runs flat out, but finishes each frame in
+  15.8 ms.
+- **The NPU itself draws about 1 W.** Most of the energy above idle goes to the CPU cores (the
+  model's float blocks and pre/post in Python, DIS flow) and the SoC.
+
+Caveats:
+
+- One run was dropped: NPU every frame, round 3, which started at 30% battery. Windows Energy
+  Saver turns on at 30% by default; package power fell to 8 W and the pipeline fell behind
+  (45 ms/frame). That config has 2 runs.
+- Power drifts down as the battery drains (the small model: 29.3, 27.4, 25.1 W package over the
+  3 rounds). Rotating the order spreads that drift across configs; the ± is the spread.
+- Idle is high (23 W for the whole laptop) because the screen is on, HWiNFO polls every 100 ms,
+  and background apps run. Net numbers subtract it; gross numbers are in `docs/energy/energy.json`.
+- There's no separate iGPU power sensor on this chip; the iGPU is part of the SoC and package.
+- The first attempt was ruined by the laptop going into Modern Standby. The runner now keeps the
+  laptop awake (the lid still has to stay open) and records the largest gap between HWiNFO
+  samples in each run; runs with a gap over 1 s are dropped.
+
+Reproduce (start HWiNFO sensor logging to a CSV first, polling 100 ms, on battery):
+
+```powershell
+python scripts\bench_pipeline.py e2e data/DAVIS --davis --specs docs/energy/specs.json --power hwinfo:C:/Users/anshi/Desktop/DLSS/hwinfo.csv --idle 120 --repeats 3 --out runs/energy.json
+python scripts\energy_table.py runs/energy.json
+```
+
+`docs/energy/specs.json` lists the 5 configs and the Python each runs in (the small model needs
+PyTorch, the NPU configs the NPU venv). `--from-runs runs/energy.runs.jsonl` recomputes energy
+from a finished run log without rerunning. Every run, with all HWiNFO power channels:
+[`docs/energy/energy.json`](docs/energy/energy.json).
 
 ## Layout
 
@@ -642,10 +723,9 @@ confidence is used. So the cheapest warped frame costs about 4 ms. The best-qual
 **Real-time check on this machine:** at 30 fps, only hold-last at N=16 and the async live
 pipeline's cheap path fit 33 ms. Even the small model alone (42.9 ms end to end) does not.
 
-**Energy:** not measured yet, for any config. The cloud VM has no power sensors, and the
-week 6 laptop runs logged CPU cores busy but not watts. The open question is whether the NPU
-configs (live every frame vs keyframe every 2nd frame) and the small model differ in joules per
-second of video, not just in cores. The procedure is under [Run it on the laptop](#run-it-on-the-laptop).
+**Energy:** the cloud VM has no power sensors, so the table above has none. Energy per frame
+was measured on the laptop, on battery, in week 6: see
+[Energy per frame](#energy-per-frame-on-battery).
 
 ## Run it on the laptop
 
