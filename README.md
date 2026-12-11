@@ -31,6 +31,13 @@ the small model on every measure, even when the small model gets the same edge s
 | YOLO11m every frame, NPU | 0.771 | 0.641 | 309 mJ | 1.3 | 33 / 58 ms |
 | YOLO11n every frame + snap, CPU | 0.774 | 0.619 | 1111 mJ | 7.7 | falls behind |
 | YOLO11n every frame, CPU | 0.756 | 0.605 | 977 mJ | 7.7 | falls behind |
+| YOLO11n INT8 384x640 every frame, NPU\*\* | 0.741 | 0.544 | 369 mJ\*\* | 0.8\*\* | 20 / 23 ms |
+| YOLO11n INT8 288x512 every frame, NPU\*\* | 0.727 | 0.511 | 332 mJ\*\* | 0.7\*\* | 17 / 19 ms |
+
+\*\*Old measurement: YOLO11n on the NPU was measured in an earlier battery session with a
+different idle baseline (14.6 W), so its energy and cores are not directly comparable to the
+rows above. In that session YOLO11m on the NPU every frame measured 479 mJ, against 309 mJ in
+this table. Its latency is from a plugged-in run ([`docs/nano`](docs/nano/)).
 
 So keyframing now pays off live too: same IoU as the big model on every frame at 32% less
 energy than that config with snapping (24% less than without it), and about a quarter of the
@@ -40,10 +47,14 @@ trained on 28 of the 36 clips; on the 8 held-out clips this setup scores 0.800 v
 big model on every frame. Keyframes still block the loop, hence the 186 ms p95 latency. Details:
 [`docs/eff`](docs/eff/README.md).
 
-The baseline is the small model as most people would run it: PyTorch on the CPU. Moved to the
-NPU as INT8 it gets faster but loses accuracy, scoring 0.741 IoU at 384x640 (0.727 at
-288x512), and YOLO11m at 288x512 still beats it on 23 of 36 clips (29 of 36 at the same
-288x512 input).
+**Why the small model runs on the CPU while everything else runs on the NPU:** the baseline
+is YOLO11n as most people would run it, in float PyTorch on the CPU, which is also its most
+accurate form (0.756 IoU). We tried it on the NPU too. There it gets faster (about 15 ms per
+call at 288x512) but INT8 costs it 0.015 IoU (YOLO11m loses only 0.004), so it scores 0.741 at
+384x640 and 0.727 at 288x512. YOLO11m on the NPU still beats it on 23 of 36 clips at 384x640
+and 29 of 36 at 288x512. The NPU also favours the wider model: YOLO11m has about 12x the FLOPs
+of YOLO11n but takes only about 2x the time per call, because the nano model's thin layers
+leave most of the NPU idle and every call pays a fixed overhead.
 
 For recorded video, running YOLO11m on the NPU on every 3rd frame with flow in between takes
 **14.7 ms and 170 mJ per frame** at 0.762 IoU, the fastest and cheapest setup measured before
@@ -74,7 +85,7 @@ machine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/laptop_dark.png">
-  <img alt="Accuracy, CPU cores and energy per frame for five configurations on battery" src="docs/assets/laptop_light.png">
+  <img alt="Accuracy, CPU cores and energy per frame for seven configurations on battery, two of them older measurements" src="docs/assets/laptop_light.png">
 </picture>
 
 ### Live camera
@@ -90,6 +101,8 @@ arrival to its mask ([`docs/npu/live.jsonl`](docs/npu/live.jsonl)).
 | YOLO11m INT8 384x640 every 2nd frame + flow, NPU | 0.772 | 0.635 | 37 / 48 ms | 0.9 | 1198 MB |
 | YOLO11m INT8 384x640 every frame, NPU | 0.781 | 0.646 | 236 / 494 ms, falls behind | 1.2 | 1193 MB |
 | YOLO11m INT8 288x512 every 2nd frame, catch-up warp, NPU | 0.703 | 0.520 | 11 / 485 ms | 1.0 | 1159 MB |
+| YOLO11n INT8 384x640 every frame, NPU | 0.741 | 0.544 | 20 / 23 ms | 0.8\* | 1039 MB |
+| YOLO11n INT8 288x512 every frame, NPU | 0.727 | 0.511 | 17 / 19 ms | 0.6\* | 1028 MB |
 
 ### Recorded video
 
@@ -104,13 +117,14 @@ the frames before it ([`docs/npu/results.jsonl`](docs/npu/results.jsonl)). Input
 | **YOLO11m INT8 every 3rd frame + flow, NPU** | **0.762** | **0.623** | **14.7** | **1.9** | **1199 MB** |
 | YOLO11m INT8 every 2nd frame + flow, NPU | 0.772 | 0.635 | 20.5 | 1.7 | 1200 MB |
 | YOLO11m INT8 every frame, NPU | 0.781 | 0.646 | 38.8 | 1.2 | 1194 MB |
+| YOLO11n INT8 every frame, NPU | 0.741 | 0.544 | 18.5 | 1.3\* | 1040 MB |
 
 With the same look-ahead as the NPU rows, the CPU pipeline takes 27.2 ms per frame.
 
 CPU cores in both tables were re-measured plugged in on 2026-12-11, after a fix that stopped
 the count from including JPEG decoding and scoring between clips; the other columns are from
-the original runs ([`docs/npu/cpu_rerun.jsonl`](docs/npu/cpu_rerun.jsonl)). \*The iGPU row was
-not re-run and still uses the old count, which usually ran about 0.2 cores high and up to 0.8. In the re-run, the
+the original runs ([`docs/npu/cpu_rerun.jsonl`](docs/npu/cpu_rerun.jsonl)). \*The iGPU row and the
+YOLO11n NPU rows ([`docs/nano/results.jsonl`](docs/nano/results.jsonl)) were not re-run and still use the old count, which usually ran about 0.2 cores high and up to 0.8. In the re-run, the
 288x512 every-frame config kept up at 30 fps with a 31 ms median latency (28 ms originally),
 and the catch-up config scored 0.727 IoU (0.703 originally); catch-up is timing-sensitive.
 
@@ -127,6 +141,14 @@ HWiNFO sensor logs; mean ± spread of 3 runs in rotated order
 | YOLO11m every 2nd frame + flow, NPU, live 30 fps | 0.761 | 249 ± 6 mJ | 133 ± 18 mJ | 0.74 W |
 | **YOLO11m every 3rd frame + flow, NPU, recorded** | **0.762** | **170 ± 16 mJ** | **122 ± 8 mJ** | 0.90 W |
 | YOLO11m every 3rd frame + flow, CPU, recorded | 0.766 | 480 ± 10 mJ | 389 ± 22 mJ | 0.00 W |
+| YOLO11n INT8 384x640 every frame, NPU, live 30 fps\*\* | 0.741 | 369 ± 9 mJ | 315 ± 4 mJ | 0.81 W |
+| YOLO11n INT8 288x512 every frame, NPU, live 30 fps\*\* | 0.727 | 332 ± 4 mJ | 269 ± 6 mJ | 0.75 W |
+| YOLO11n INT8 384x640 every frame, NPU, recorded\*\* | 0.741 | 299 ± 4 mJ | 248 ± 4 mJ | 1.01 W |
+
+\*\*Old measurement, from an earlier battery session with a 14.6 W idle baseline
+([`docs/nano/energy.json`](docs/nano/energy.json)); not directly comparable to the rows above.
+In that session YOLO11m every frame on the NPU measured 479 mJ (326 here) and YOLO11m every
+3rd frame + flow, recorded, measured 261 mJ (170 here), beating nano recorded on every axis.
 
 On battery the small model slows from 35.9 to 63.6 ms per frame and falls further behind a 30
 fps camera; the NPU configurations barely change (recorded, every 3rd frame: 14.7 to 15.8 ms).
