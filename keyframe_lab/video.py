@@ -104,6 +104,6 @@ def load_frames(path: str, max_frames: int | None = None, long_side: int | None 
     """Load a whole clip into memory as (T, H, W, 3) uint8.
 
     Fine for evaluation clips (~1000 frames at 640px is ~900 MB... so keep clips short or
-    downscale). Week 2 flow code needs random access to frames, hence this helper.
+    downscale). Stage 2 flow code needs random access to frames, hence this helper.
     """
     return np.stack(list(read_frames(path, max_frames, long_side)))

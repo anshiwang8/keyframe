@@ -1,7 +1,7 @@
 """Contact sheet: one frame per DAVIS sequence, DAVIS person GT (green fill) vs heavy model
 (red outline), to sanity-check the automatic person selection and the unlabeled-people filter.
 
-    python scripts/davis_spot_check.py data/DAVIS runs/davis --out docs/week2/davis_spot_check.jpg
+    python scripts/davis_spot_check.py data/DAVIS runs/davis --out docs/stage2/davis_spot_check.jpg
 """
 import argparse
 from pathlib import Path

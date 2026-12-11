@@ -17,7 +17,7 @@ class CostModel:
     Compute is reported as "model-ms per second of video": wall-clock ms the strategy spends
     (at the cache's fixed torch thread count) to process 1 s of footage. Under 1000 means it
     keeps up in real time on this machine. Assumption: costs add up (no overlap), true for a
-    single sequential CPU pipeline; week 3's async version overlaps heavy and cheap work.
+    single sequential CPU pipeline; Stage 3's async version overlaps heavy and cheap work.
     """
 
     heavy_ms: float

@@ -1,4 +1,4 @@
-"""Week 3 live demo: three panels, each with a scrolling graph underneath.
+"""Stage 3 live demo: three panels, each with a scrolling graph underneath.
 
   1. Big model alone (YOLO11x-seg). Runs in a background thread; each mask is shown when it
      finishes, so it is always several frames stale and jumps when a new one lands.

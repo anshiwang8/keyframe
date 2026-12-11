@@ -69,7 +69,7 @@ def cmd_data(a):
     from keyframe_lab.davis import split
 
     sp = Path(a.run_root) / "sequences.csv"
-    seqs = pd.read_csv(sp if sp.exists() else "docs/week2/sequences.csv")
+    seqs = pd.read_csv(sp if sp.exists() else "docs/stage2/sequences.csv")
     train = sorted(set(seqs[seqs.kept].seq) & set(split(a.davis_root, "train")))
     print(len(train), "train clips")
     with Pool(a.workers) as p:

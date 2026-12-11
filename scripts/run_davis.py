@@ -1,4 +1,4 @@
-"""Week 2: evaluate every strategy on DAVIS person sequences, against heavy pseudo-GT and
+"""Stage 2: evaluate every strategy on DAVIS person sequences, against heavy pseudo-GT and
 against DAVIS hand labels.
 
     python scripts/run_davis.py data/DAVIS --bench runs/bench.json --workers 2

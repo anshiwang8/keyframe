@@ -1,4 +1,4 @@
-# Week 5: making it leaner
+# Stage 5: making it leaner
 
 Goal: same pipeline (big model on keyframes, flow warp in between), less compute and memory,
 accuracy close to the big model. The small model is not used anywhere in it; it stays on the
@@ -52,11 +52,11 @@ What each lever did:
 - **Drift-triggered early keyframes don't pay.** Calling the big model early when the
   photometric residual in the mask's edge band is high (no extra flow call) is worse than
   fixed every-N at the same number of big-model calls (e.g. 0.774 IoU at 44% keyframes vs
-  0.774 at 33% for N=3). Same result as week 4's learned trigger. Dropped.
+  0.774 at 33% for N=3). Same result as Stage 4's learned trigger. Dropped.
 
 Not covered: the keyframe spike. Average cost is 50 ms but a keyframe frame takes ~150 ms
-(p95 above), so a live view still needs the async catch-up path (week 3) or the
-keyframe model on the iGPU/NPU in parallel ([week 6](../npu/README.md)).
+(p95 above), so a live view still needs the async catch-up path (Stage 3) or the
+keyframe model on the iGPU/NPU in parallel ([Stage 6](../npu/README.md)).
 
 Reproduce:
 
@@ -78,7 +78,7 @@ python scripts/lean_report.py                                          # docs/le
 ```
 
 Timings in this section come from one session on the 4-core cloud CPU, so they differ a
-little from the week 2 to 4 numbers (big model 516 vs 476 ms, DIS medium measured inside the
+little from the Stage 2 to 4 numbers (big model 516 vs 476 ms, DIS medium measured inside the
 pipeline at 16.5 ms vs 37 ms in the old micro benchmark). Compare rows within a table, not
 across sections.
 
