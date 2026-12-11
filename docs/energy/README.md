@@ -52,12 +52,13 @@ Caveats:
 Reproduce (start HWiNFO sensor logging to a CSV first, polling 100 ms, on battery):
 
 ```powershell
-python scripts\bench_pipeline.py e2e data/DAVIS --davis --specs docs/energy/specs.json --power hwinfo:C:/Users/anshi/Desktop/DLSS/hwinfo.csv --idle 120 --repeats 3 --out runs/energy.json
+python scripts\bench_pipeline.py e2e data/DAVIS --davis --specs docs/energy/specs.json --power hwinfo:C:/logs/hwinfo.csv --idle 120 --repeats 3 --out runs/energy.json
 python scripts\energy_table.py runs/energy.json
 ```
 
-`docs/energy/specs.json` lists the 5 configs and the Python each runs in (the small model needs
-PyTorch, the NPU configs the NPU venv). `--from-runs runs/energy.runs.jsonl` recomputes energy
+`docs/energy/specs.json` lists the 5 configs and the Python each runs in, relative to the repo
+root: `.venv` (PyTorch, from [`reproduce.md`](../reproduce.md)) for the small model and `.venv-npu`
+(from [`laptop.md`](../laptop.md)) for the rest. Edit the `python` keys if your venvs live elsewhere. `--from-runs runs/energy.runs.jsonl` recomputes energy
 from a finished run log without rerunning. Every run, with all HWiNFO power channels:
 [`docs/energy/energy.json`](energy.json).
 

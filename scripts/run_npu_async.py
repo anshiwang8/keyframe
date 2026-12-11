@@ -12,7 +12,8 @@ yolo11x-seg@640 masks are only used to pick which DAVIS objects are people (as i
     python scripts/run_npu_async.py data/DAVIS --spec '{"mode":"tiny"}'
 
 Frames of each clip are decoded into memory first, so ms/frame is pipeline work only, and every
-config processes the same 2,410 frames. One config per process (peak working set is per config).
+config processes the same 2,410 frames. cpu_cores_busy is process CPU time over the same
+pipeline-only span (JPEG decoding, label loading and IoU scoring between clips are excluded). One config per process (peak working set is per config).
 Run one at a time on an otherwise idle machine. Appends a JSON line to --out.
 """
 import argparse
@@ -137,14 +138,14 @@ def main():
 
     proc = psutil.Process()
     ious, wall, nframes, lags, steps, lat_ms, windows = [], 0.0, 0, [], [], [], []
-    cpu0 = sum(proc.cpu_times()[:2])
+    cpu_s = 0.0  # process CPU time inside the pipeline loops only, the same span as `wall`
     for s in seqs:
         frames = load_frames(str(jpeg_dir(a.davis_root, s)))
         ref = MaskCache.load(Path(a.run_root) / s / f"{REF}.npz")
         gt = person_gt(load_ids(a.davis_root, s), ref.masks, 0.5).mask
         outs = []
-        t0, e0 = time.perf_counter(), time.time()
         arr = []
+        c0, t0, e0 = sum(proc.cpu_times()[:2]), time.perf_counter(), time.time()
         for mask, info in pipe.run(paced(frames, spec.get("pace_fps"), arr)):
             if spec.get("pace_fps"):
                 lat_ms.append((time.perf_counter() - arr[len(outs)]) * 1e3)
@@ -154,12 +155,13 @@ def main():
             if "lag" in info and info["lag"]:
                 lags.append(info["lag"])
         wall += time.perf_counter() - t0
+        cpu_s += sum(proc.cpu_times()[:2]) - c0
         windows.append([e0, time.time()])
         nframes += len(frames)
         assert len(outs) == len(frames), (s, len(outs), len(frames))
-        ious += [iou(m, g) for m, g in zip(outs, gt) if g.any()]
-        print(f"{s}: {np.mean([iou(m, g) for m, g in zip(outs, gt) if g.any()]):.3f}", file=sys.stderr, flush=True)
-    cpu_s = sum(proc.cpu_times()[:2]) - cpu0
+        clip_ious = [iou(m, g) for m, g in zip(outs, gt) if g.any()]
+        ious += clip_ious
+        print(f"{s}: {np.mean(clip_ious):.3f}", file=sys.stderr, flush=True)
     res = {**spec, "ms_per_frame": wall * 1e3 / nframes, "fps": nframes / wall, "iou_davis": float(np.mean(ious)),
            "p10_iou_davis": float(np.quantile(ious, 0.1)), "frames": nframes, "scored_frames": len(ious),
            "peak_ws_mb": peak_mb(), "cpu_cores_busy": cpu_s / wall, "load_s": load_s, "threads": a.threads,
