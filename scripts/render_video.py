@@ -58,19 +58,22 @@ REGISTRY = {
     "late_hold_last": latency.LateHoldLast, "catchup_chained": latency.CatchUpChained,
     "catchup_straight": latency.CatchUpStraight,
 }
-# Week 6 laptop setup (README video). ms are measured on the laptop (docs/npu/results.jsonl):
-# small model 35.9 ms/frame; NPU 288x512 every frame 28 ms (live latency p50); NPU 384x640
-# keyframe 41.6 ms per call and 17.6 ms/frame serial at N=3, so 5.5 ms per in-between frame.
-# mj = whole-laptop energy per frame on battery above idle (docs/energy/energy.json).
+# Week 7 laptop setup (README video). ms are measured live at 30 fps on the laptop: small model
+# 35.9 ms/frame (docs/npu/results.jsonl); NPU 288x512 keyframe 33 ms (median latency, every-frame
+# run in docs/eff/energy.json); in-between frame 3.7 ms of CPU for flow + snap
+# (docs/eff/offline.csv) + 0.6 ms for the INT8 refiner on the NPU (docs/eff/refiner_npu.json).
+# mj = whole-laptop energy per frame on battery above idle (docs/eff/energy.json, same session).
+# The refiner panel replays the FP32 ONNX refiner on the CPU; the NPU runs its INT8 copy.
 NPU_PANELS = [
-    "tiny label='YOLO11n every frame (CPU)' short='Small (CPU)' mj=1009",
-    "heavy cache=yolo11m-seg_288x512_int8_npu@npu key_ms=28 label='YOLO11m on NPU, every frame (live)' "
-    "short='NPU every frame' mj=326",
-    "keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True cache=yolo11m-seg_384x640_int8_npu@npu "
-    "key_ms=41.6 cheap_ms=5.5 label='YOLO11m on NPU every 3rd + flow (recorded)' short='NPU every 3rd' mj=170",
+    "tiny label='YOLO11n every frame (CPU)' short='Small (CPU)' mj=977",
+    "heavy cache=yolo11m-seg_288x512_int8_npu@npu key_ms=33 label='YOLO11m on NPU, every frame (live)' "
+    "short='NPU every frame' mj=309",
+    "keyframe_lab.eff:EffChained n=3 snap=0.001 snap_r=8 snap_key=True refiner_path='models/refiner_lite_m288snap.pt' "
+    "cache=yolo11m-seg_288x512_int8_npu@npu key_ms=33 cheap_ms=4.3 "
+    "label='YOLO11m on NPU every 3rd + flow + snap + refiner (live)' short='NPU every 3rd + snap' mj=234",
 ]
-NPU_NOTE = ("laptop (Ryzen AI 7 350): ms = measured per frame, serial; "
-            "mJ = whole-laptop energy per frame on battery (docs/energy)")
+NPU_NOTE = ("laptop (Ryzen AI 7 350), live 30 fps: ms = measured per frame; "
+            "mJ = whole-laptop energy per frame on battery (docs/eff)")
 CPU_NOTE = "compute = calls x median ms per call on a 4-core CPU (docs/bench, docs/lean)"
 # Week 5 cloud CPU setup (the README video before week 6).
 CPU_PANELS = [

@@ -1,0 +1,69 @@
+label,iou,key_frac,flow_frac,iou_val8,cheap_ms_per_inbetween_frame_1core
+heavy N=1,0.7708,1.0,0.0,0.8024,0.0
+tiny N=1,0.7562,0.0,0.0,0.7406,0.0
+tiny+snap r=8 N=1,0.7739,0.0,0.0,0.7555,0.0
+ultrafast@1+roi snap=0.001 r=8 snapkey N=1,0.7906,1.0,0.0,0.8198,0.0
+ultrafast@1+roi N=2,0.7593,0.5029,0.4971,0.7932,1.9569
+ultrafast@1+roi snap=0.001 r=8 snapkey N=2,0.7787,0.5029,0.4971,0.8096,3.7166
+medium@1+roi N=2,0.7618,0.5029,0.4971,0.7969,10.3343
+ultrafast@1+roi fb N=2,0.7552,0.5029,0.4971,0.7899,9.4646
+ultrafast@0.5+roi N=2,0.7561,0.5029,0.4971,0.7898,1.7406
+ultrafast@0.25+roi N=2,0.7546,0.5029,0.4971,0.7914,1.7292
+ultrafast@1+roi vr=5 N=2,0.7584,0.5029,0.4971,0.7925,3.0745
+ultrafast@1+roi gate=2.0 N=2,0.7593,0.5029,0.4838,0.7932,2.1378
+ultrafast@1+roi snap=0.001 gate=2.0 r=8 snapkey N=2,0.7787,0.5029,0.4838,0.8096,3.9411
+ultrafast@1+roi refiner=m288davis N=2,0.7686,0.5029,0.4971,0.7983,5.1766
+medium@1+roi snap=0.001 r=8 snapkey N=2,0.7804,0.5029,0.4971,0.812,12.9987
+ultrafast@1+roi snap=0.001 r=8 snapkey refiner=m288snap N=2,0.7942,0.5029,0.4971,0.8137,7.0697
+ultrafast@1+roi N=3,0.7479,0.3386,0.6614,0.7775,1.9791
+ultrafast@1+roi snap=0.001 r=8 snapkey N=3,0.7665,0.3386,0.6614,0.7934,3.7366
+medium@1+roi N=3,0.7519,0.3386,0.6614,0.7841,11.2334
+ultrafast@1+roi fb N=3,0.7411,0.3386,0.6614,0.772,9.6827
+ultrafast@0.5+roi N=3,0.7412,0.3386,0.6614,0.7711,1.8332
+ultrafast@0.25+roi N=3,0.7386,0.3386,0.6614,0.773,1.8505
+ultrafast@1+roi vr=5 N=3,0.7457,0.3386,0.6614,0.775,2.9921
+ultrafast@1+roi gate=2.0 N=3,0.7479,0.3386,0.6448,0.7775,2.0866
+ultrafast@1+roi snap=0.001 gate=2.0 r=8 snapkey N=3,0.7665,0.3386,0.6448,0.7934,3.8081
+ultrafast@1+roi refiner=m288davis N=3,0.7634,0.3386,0.6614,0.7867,5.3473
+medium@1+roi snap=0.001 r=8 snapkey N=3,0.7694,0.3386,0.6614,0.7967,12.9302
+ultrafast@1+roi snap=0.001 r=8 snapkey refiner=m288snap N=3,0.7895,0.3386,0.6614,0.8002,6.9061
+ultrafast@1+roi N=4,0.7369,0.2535,0.7465,0.7644,2.0404
+ultrafast@1+roi snap=0.001 r=8 snapkey N=4,0.755,0.2535,0.7465,0.779,3.732
+medium@1+roi N=4,0.7419,0.2535,0.7465,0.7728,11.2815
+ultrafast@1+roi fb N=4,0.7279,0.2535,0.7465,0.7563,10.0889
+ultrafast@0.5+roi N=4,0.7275,0.2535,0.7465,0.7551,1.8756
+ultrafast@0.25+roi N=4,0.7227,0.2535,0.7465,0.7582,1.8098
+ultrafast@1+roi vr=5 N=4,0.7339,0.2535,0.7465,0.7618,3.0369
+ultrafast@1+roi gate=2.0 N=4,0.7369,0.2535,0.7286,0.7644,2.081
+ultrafast@1+roi snap=0.001 gate=2.0 r=8 snapkey N=4,0.755,0.2535,0.7286,0.779,3.9172
+ultrafast@1+roi refiner=m288davis N=4,0.7569,0.2535,0.7465,0.7756,5.3794
+medium@1+roi snap=0.001 r=8 snapkey N=4,0.758,0.2535,0.7465,0.7831,12.9724
+ultrafast@1+roi snap=0.001 r=8 snapkey refiner=m288snap N=4,0.7832,0.2535,0.7465,0.7886,7.0892
+ultrafast@1+roi N=6,0.7057,0.1722,0.8278,0.7362,2.0263
+ultrafast@1+roi snap=0.001 r=8 snapkey N=6,0.7211,0.1722,0.8278,0.7485,3.6139
+medium@1+roi N=6,0.7106,0.1722,0.8278,0.7475,11.332
+ultrafast@1+roi fb N=6,0.6927,0.1722,0.8278,0.7252,10.2736
+ultrafast@0.5+roi N=6,0.6918,0.1722,0.8278,0.7233,1.7474
+ultrafast@0.25+roi N=6,0.6843,0.1722,0.8278,0.726,1.7694
+ultrafast@1+roi vr=5 N=6,0.7001,0.1722,0.8278,0.7284,2.9547
+ultrafast@1+roi gate=2.0 N=6,0.7057,0.1722,0.8037,0.7362,2.0606
+ultrafast@1+roi snap=0.001 gate=2.0 r=8 snapkey N=6,0.7211,0.1722,0.8037,0.7485,3.7676
+ultrafast@1+roi refiner=m288davis N=6,0.7321,0.1722,0.8278,0.751,5.4136
+medium@1+roi snap=0.001 r=8 snapkey N=6,0.7248,0.1722,0.8278,0.7541,12.6433
+ultrafast@1+roi snap=0.001 r=8 snapkey refiner=m288snap N=6,0.7569,0.1722,0.8278,0.7619,6.8315
+ultrafast@1+roi N=8,0.6878,0.1311,0.8689,0.7009,2.0612
+ultrafast@1+roi snap=0.001 r=8 snapkey N=8,0.7012,0.1311,0.8689,0.7073,3.5631
+medium@1+roi N=8,0.6909,0.1311,0.8689,0.7098,12.2864
+ultrafast@1+roi fb N=8,0.6734,0.1311,0.8689,0.6891,10.7227
+ultrafast@0.5+roi N=8,0.671,0.1311,0.8689,0.6823,1.7712
+ultrafast@0.25+roi N=8,0.6638,0.1311,0.8689,0.6939,1.8615
+ultrafast@1+roi vr=5 N=8,0.6799,0.1311,0.8689,0.6927,3.0841
+ultrafast@1+roi gate=2.0 N=8,0.6878,0.1311,0.8515,0.7009,2.1438
+ultrafast@1+roi snap=0.001 gate=2.0 r=8 snapkey N=8,0.7012,0.1311,0.8515,0.7073,3.8682
+ultrafast@1+roi refiner=m288davis N=8,0.7184,0.1311,0.8689,0.7179,5.3591
+medium@1+roi snap=0.001 r=8 snapkey N=8,0.7026,0.1311,0.8689,0.7139,12.7451
+ultrafast@1+roi snap=0.001 r=8 snapkey refiner=m288snap N=8,0.7422,0.1311,0.8689,0.7235,6.9178
+ultrafast@1+roi trig=motion>8 N=12,0.749,0.6477,0.9817,0.7709,1.6579
+ultrafast@1+roi trig=area>0.05 N=12,0.7421,0.3635,0.9751,0.7732,2.2273
+ultrafast@1+roi trig=resid>18 N=12,0.683,0.2473,0.929,0.7157,2.7465
+ultrafast@1+roi fb trig=fb>0.4 N=12,0.7303,0.5842,0.9627,0.7582,7.2957

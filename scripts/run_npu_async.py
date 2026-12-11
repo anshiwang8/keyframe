@@ -67,10 +67,21 @@ def build(spec, threads):
         torch.set_num_threads(threads)
         m = YoloPersonSegmenter(spec.get("weights", "weights/yolo11n-seg.pt"), imgsz=spec.get("imgsz", 640))
 
+        snap = None
+        if spec.get("snap"):  # same guided-filter edge snap as mode "eff" (reference row only)
+            from keyframe_lab.eff import EffChained
+
+            snap = EffChained(1, snap=spec["snap"], snap_r=spec.get("snap_r", 8))
+
         class Every:
             def run(self, frames):
+                import cv2
+
                 for f in frames:
-                    yield m(f).mask, {}
+                    mk = m(f).mask
+                    if snap is not None:
+                        mk = snap._snap_full(mk.astype(np.float32), cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)) > 0.5
+                    yield mk, {}
 
             def close(self):
                 pass
@@ -96,6 +107,32 @@ def build(spec, threads):
                 pass
 
         return Sync(), heavy
+    if mode == "eff":  # week 7: keyframes + chained warp with the efficiency levers (keyframe_lab/eff.py)
+        from keyframe_lab.eff import EffChained, EffPipeline
+
+        cfg = EffChained(spec.get("n", 2), preset, float(scale or 1), roi, snap=spec.get("snap"),
+                         snap_r=spec.get("snap_r", 8), snap_key=spec.get("snap_key", False), gate=spec.get("gate"))
+        ref = None
+        if spec.get("refiner"):
+            from keyframe_lab.refiner_lite import RefinerLite
+
+            ref = RefinerLite.load(spec["refiner"], onnx=True)
+            if spec.get("refiner_device", "cpu") != "cpu":
+                from keyframe_lab.ort_seg import make_session
+
+                ref._ort = make_session(spec["refiner_onnx"], spec["refiner_device"])
+        p = EffPipeline(heavy, cfg, ref)
+
+        class Eff:
+            def run(self, frames):
+                p.reset()
+                for f in frames:
+                    yield p.step(f)
+
+            def close(self):
+                pass
+
+        return Eff(), heavy
     if mode == "async":
         from keyframe_lab.npu_async import AsyncKeyframePipeline
 

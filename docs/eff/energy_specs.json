@@ -1,0 +1,7 @@
+[
+ {"label": "NPU every frame", "mode": "sync", "n": 1, "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx", "device": "npu", "pace_fps": 30, "python": ".venv-npu/Scripts/python.exe"},
+ {"label": "NPU every frame + snap", "mode": "eff", "n": 1, "snap": 0.001, "snap_r": 8, "snap_key": true, "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx", "device": "npu", "pace_fps": 30, "python": ".venv-npu/Scripts/python.exe"},
+ {"label": "N=3 + snap + NPU refiner", "mode": "eff", "n": 3, "snap": 0.001, "snap_r": 8, "snap_key": true, "refiner": "models/refiner_lite_m288snap.pt", "refiner_onnx": "models/refiner_lite_m288snap_int8.onnx", "refiner_device": "npu", "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx", "device": "npu", "pace_fps": 30, "python": ".venv-npu/Scripts/python.exe"},
+ {"label": "small every frame", "mode": "tiny", "pace_fps": 30, "python": ".venv/Scripts/python.exe"},
+ {"label": "small every frame + snap", "mode": "tiny", "snap": 0.001, "snap_r": 8, "pace_fps": 30, "python": ".venv/Scripts/python.exe"}
+]
