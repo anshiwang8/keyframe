@@ -7,6 +7,7 @@ Samples: chained lean warp from a keyframe every `stride` frames, up to `max_gap
 input crop at each step, and the big model's mask on that frame (pseudo-GT) cropped the same
 way. Loss: BCE on the edge band only, since the correction is zeroed outside it.
 """
+
 import argparse
 from multiprocessing import Pool
 from pathlib import Path
@@ -28,7 +29,11 @@ def data_seq(job):
 
     cv2.setNumThreads(1)
     heavy = MaskCache.load(Path(a.run_root) / seq / "yolo11x-seg.npz").masks
-    keys = MaskCache.load(Path(a.run_root) / seq / f"{a.keyframes}.npz").masks if a.keyframes else heavy
+    keys = (
+        MaskCache.load(Path(a.run_root) / seq / f"{a.keyframes}.npz").masks
+        if a.keyframes
+        else heavy
+    )
     if a.target == "davis":  # DAVIS hand labels of the person objects (train split only)
         from keyframe_lab.davis import load_ids, person_gt
 
@@ -58,7 +63,11 @@ def data_seq(job):
             if r is None:
                 break
             x, band, (y0, y1, x0, x1) = r
-            y = cv2.resize(heavy[t][y0:y1, x0:x1].astype(np.float32), (a.size, a.size), interpolation=cv2.INTER_AREA)
+            y = cv2.resize(
+                heavy[t][y0:y1, x0:x1].astype(np.float32),
+                (a.size, a.size),
+                interpolation=cv2.INTER_AREA,
+            )
             X.append((x * 255).round().astype(np.uint8))
             Y.append((y * 255).round().astype(np.uint8))
             B.append(band.astype(np.uint8))
@@ -77,7 +86,9 @@ def cmd_data(a):
     X = np.stack([x for r in res for x in r[0]])
     Y = np.stack([y for r in res for y in r[1]])
     B = np.stack([b for r in res for b in r[2]])
-    S = np.concatenate([np.full(len(r[0]), i) for i, r in enumerate(res)])  # clip index, for a held-out split
+    S = np.concatenate(
+        [np.full(len(r[0]), i) for i, r in enumerate(res)]
+    )  # clip index, for a held-out split
     OUT.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(a.data_out, X=X, Y=Y, B=B, S=S)
     print(X.shape, "->", a.data_out)
@@ -104,7 +115,9 @@ def cmd_train(a):
     r = RefinerLite.new(a.size)
     print("params", r.params, "train", len(tr_i), "val", len(va_i))
     opt = torch.optim.AdamW(r.net.parameters(), 3e-3, weight_decay=1e-4)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-3, total_steps=a.epochs * (len(tr_i) // a.bs + 1))
+    sched = torch.optim.lr_scheduler.OneCycleLR(
+        opt, 3e-3, total_steps=a.epochs * (len(tr_i) // a.bs + 1)
+    )
 
     def loss_on(idx, train):
         x, y, b = X[idx], Y[idx], B[idx]
@@ -124,17 +137,24 @@ def cmd_train(a):
         r.net.train()
         perm = np.random.default_rng(ep).permutation(tr_i)
         for i in range(0, len(perm), a.bs):
-            loss = loss_on(perm[i:i + a.bs], True)[0]
+            loss = loss_on(perm[i : i + a.bs], True)[0]
             opt.zero_grad()
             loss.backward()
             opt.step()
             sched.step()
         r.net.eval()
         with torch.no_grad():
-            vals = np.array([[v.item() for v in loss_on(va_i[i:i + 512], False)] for i in range(0, len(va_i), 512)])
+            vals = np.array(
+                [
+                    [v.item() for v in loss_on(va_i[i : i + 512], False)]
+                    for i in range(0, len(va_i), 512)
+                ]
+            )
         v = vals.mean(0)
-        print(f"epoch {ep}: val band BCE {v[0]:.4f} (warp only {v[1]:.4f}), band acc {v[2]:.4f} (warp only {v[3]:.4f})",
-              flush=True)
+        print(
+            f"epoch {ep}: val band BCE {v[0]:.4f} (warp only {v[1]:.4f}), band acc {v[2]:.4f} (warp only {v[3]:.4f})",
+            flush=True,
+        )
         if best is None or v[0] < best:
             best = v[0]
             r.save(a.out)
@@ -160,7 +180,12 @@ def main():
     p.add_argument("--data-out", default=str(OUT))
     p.add_argument("--snap", action="store_true", help="edge-snapped chain as input")
     p.add_argument("--keyframes", help="cache name of the keyframe model (default: yolo11x-seg)")
-    p.add_argument("--target", choices=["x", "davis"], default="x", help="pseudo-GT from yolo11x-seg or DAVIS labels")
+    p.add_argument(
+        "--target",
+        choices=["x", "davis"],
+        default="x",
+        help="pseudo-GT from yolo11x-seg or DAVIS labels",
+    )
     a = p.parse_args()
     {"data": cmd_data, "train": cmd_train}[a.cmd](a)
 

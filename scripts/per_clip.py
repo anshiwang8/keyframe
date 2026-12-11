@@ -5,6 +5,7 @@ where the small model ties or wins (easy clips).
 
     python scripts/per_clip.py data/DAVIS --run-root runs/davis --out docs/npu/per_clip.csv
 """
+
 import argparse
 import csv
 from pathlib import Path
@@ -15,10 +16,16 @@ from keyframe_lab.cache import MaskCache
 from keyframe_lab.davis import load_ids, person_gt
 from keyframe_lab.masks import iou
 
-MODELS = {"small_n_cpu": "yolo11n-seg", "m_npu_288x512": "yolo11m-seg_288x512_int8_npu@npu",
-          "m_npu_384x640": "yolo11m-seg_384x640_int8_npu@npu", "big_x_cpu": "yolo11x-seg"}
+MODELS = {
+    "small_n_cpu": "yolo11n-seg",
+    "m_npu_288x512": "yolo11m-seg_288x512_int8_npu@npu",
+    "m_npu_384x640": "yolo11m-seg_384x640_int8_npu@npu",
+    "big_x_cpu": "yolo11x-seg",
+}
 
-ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap = argparse.ArgumentParser(
+    description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+)
 ap.add_argument("davis_root")
 ap.add_argument("--run-root", default="runs/davis")
 ap.add_argument("--out", default="docs/npu/per_clip.csv")
@@ -43,5 +50,7 @@ with open(a.out, "w", newline="") as f:
     w.writeheader()
     w.writerows(rows)
 d = np.array([r["npu288_minus_small"] for r in rows])
-print(f"{len(rows)} clips: NPU 288x512 ahead on {(d > 0).sum()}, behind on {(d < 0).sum()}, "
-      f"median {np.median(d):+.3f}, mean {d.mean():+.3f}")
+print(
+    f"{len(rows)} clips: NPU 288x512 ahead on {(d > 0).sum()}, behind on {(d < 0).sum()}, "
+    f"median {np.median(d):+.3f}, mean {d.mean():+.3f}"
+)

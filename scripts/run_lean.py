@@ -15,6 +15,7 @@ Grids:
 Writes runs/lean/<grid>[_timing]/{rows.csv, per_frame.csv.gz}. GT person selection always
 uses yolo11x-seg@640, so every keyframe model is scored against the same DAVIS pixels.
 """
+
 import argparse
 from multiprocessing import Pool
 from pathlib import Path
@@ -77,7 +78,9 @@ def run_seq(job):
     ref = MaskCache.load(run / f"{REF}.npz")
     gt = person_gt(load_ids(a.davis_root, seq), ref.masks, 0.5).mask
     frames = load_frames(str(jpeg_dir(a.davis_root, seq)))
-    heavies = sorted(p.stem for p in run.glob("yolo11*-seg*.npz") if not p.stem.startswith("yolo11n"))
+    heavies = sorted(
+        p.stem for p in run.glob("yolo11*-seg*.npz") if not p.stem.startswith("yolo11n")
+    )
     caches = {REF: ref}
     tiny = MaskCache.load(run / "yolo11n-seg.npz").masks if a.tiny else None
     rows, pfs = [], []
@@ -87,11 +90,27 @@ def run_seq(job):
         o = Oracle(caches[h].masks, tiny, frames)
         summary, pf = evaluate(s, o, ref.masks, CostModel(0), ref.meta.fps, extra_gt={"davis": gt})
         summary.pop("compute_ms_per_s")
-        tag = {"heavy": h, "flow": s.params.get("flow", ""), "refined": s.params.get("refined", False),
-               "reset_tau": s.params.get("reset_tau", np.nan)}
+        tag = {
+            "heavy": h,
+            "flow": s.params.get("flow", ""),
+            "refined": s.params.get("refined", False),
+            "reset_tau": s.params.get("reset_tau", np.nan),
+        }
         rows.append({"seq": seq, **summary, **tag, "frames": len(pf)})
-        keep = [c for c in ("t", "iou", "iou_davis", "gt_empty_davis", "keyframe", "since_key", "cheap_ms", "resid")
-                if c in pf]
+        keep = [
+            c
+            for c in (
+                "t",
+                "iou",
+                "iou_davis",
+                "gt_empty_davis",
+                "keyframe",
+                "since_key",
+                "cheap_ms",
+                "resid",
+            )
+            if c in pf
+        ]
         pfs.append(pf[keep].assign(seq=seq, strategy=s.name, N=s.params.get("N", np.nan), **tag))
     return rows, pd.concat(pfs)
 
@@ -109,14 +128,24 @@ def main():
     p.add_argument("--taus", type=float, nargs="+", default=[8, 10, 12, 15, 20])
     p.add_argument("--refiner", default="models/refiner_lite.pt")
     p.add_argument("--tiny", action="store_true", help="add the small model as a reference row")
-    p.add_argument("--timing", action="store_true", help="serial, default OpenCV threads: trust cheap_ms")
+    p.add_argument(
+        "--timing", action="store_true", help="serial, default OpenCV threads: trust cheap_ms"
+    )
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--out", default="runs/lean")
     a = p.parse_args()
     if a.ns is None:
-        a.ns = {"flow": [4, 8, 12, 16], "heavy": [1, 2, 4, 8, 12, 16], "reset": [8, 12, 16],
-                "refine": [8, 12, 16]}[a.grid]
-    seqs = pd.read_csv(Path(a.run_root) / "sequences.csv") if (Path(a.run_root) / "sequences.csv").exists() else None
+        a.ns = {
+            "flow": [4, 8, 12, 16],
+            "heavy": [1, 2, 4, 8, 12, 16],
+            "reset": [8, 12, 16],
+            "refine": [8, 12, 16],
+        }[a.grid]
+    seqs = (
+        pd.read_csv(Path(a.run_root) / "sequences.csv")
+        if (Path(a.run_root) / "sequences.csv").exists()
+        else None
+    )
     if a.seqs:
         todo = a.seqs
     elif seqs is not None:

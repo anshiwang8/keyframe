@@ -3,6 +3,7 @@
 
     python scripts/davis_spot_check.py data/DAVIS runs/davis --out docs/stage2/davis_spot_check.jpg
 """
+
 import argparse
 from pathlib import Path
 
@@ -42,7 +43,9 @@ for run in sorted(Path(a.run_root).iterdir()):
     tag = {True: "kept", False: "dropped"}.get(kept.get(run.name), "")
     label = f"{run.name} unl={gt.unlabeled_person_frac:.2f} {tag}"
     cv2.rectangle(over, (0, 0), (a.width, 18), (0, 0, 0), -1)
-    cv2.putText(over, label, (3, 13), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(
+        over, label, (3, 13), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1, cv2.LINE_AA
+    )
     tiles.append(over)
 while len(tiles) % a.cols:
     tiles.append(np.zeros_like(tiles[0]))

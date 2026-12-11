@@ -7,6 +7,7 @@ result lands d frames after its input. Compares late hold-last (show the stale m
 chained, catch-up straight, and tiny, all scored on frames t >= d only. Writes
 runs/davis/latency.csv and docs/stage3/latency.png.
 """
+
 import argparse
 import json
 import math
@@ -18,7 +19,6 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 
 from keyframe_lab.cache import MaskCache
@@ -40,21 +40,55 @@ def run_seq(job):
     frames = load_frames(str(jpeg_dir(a.davis_root, seq)))
     store = FlowStore(frames, DISFlow(a.flow), max_items=600)
     rows = []
-    _, tpf = evaluate(TinyEveryFrame(), Oracle(heavy.masks, tiny.masks), heavy.masks, CostModel(0), 24,
-                      extra_gt={"davis": gt})
+    _, tpf = evaluate(
+        TinyEveryFrame(),
+        Oracle(heavy.masks, tiny.masks),
+        heavy.masks,
+        CostModel(0),
+        24,
+        extra_gt={"davis": gt},
+    )
     for d in a.ds:
         if d >= len(frames) - 5:
             continue
         t = tpf[tpf.t >= d]
-        rows.append({"seq": seq, "d": d, "strategy": "tiny", "frames": len(t), "iou": t.iou.mean(),
-                     "iou_davis": t[~t.gt_empty_davis].iou_davis.mean(), "flow_calls": 0, "warp_calls": 0,
-                     "heavy_calls": 0, "tiny_calls": len(t)})
+        rows.append(
+            {
+                "seq": seq,
+                "d": d,
+                "strategy": "tiny",
+                "frames": len(t),
+                "iou": t.iou.mean(),
+                "iou_davis": t[~t.gt_empty_davis].iou_davis.mean(),
+                "flow_calls": 0,
+                "warp_calls": 0,
+                "heavy_calls": 0,
+                "tiny_calls": len(t),
+            }
+        )
         for s in (LateHoldLast(d, d), CatchUpChained(d, d), CatchUpStraight(d, d)):
-            summ, pf = evaluate(s, Oracle(heavy.masks, tiny.masks, frames, store), heavy.masks, CostModel(0), 24,
-                                extra_gt={"davis": gt})
-            rows.append({"seq": seq, "d": d, "strategy": s.name, "frames": len(pf), "iou": pf.iou.mean(),
-                         "iou_davis": pf[~pf.gt_empty_davis].iou_davis.mean(), "flow_calls": summ["flow_calls"],
-                         "warp_calls": summ["warp_calls"], "heavy_calls": summ["heavy_calls"], "tiny_calls": 0})
+            summ, pf = evaluate(
+                s,
+                Oracle(heavy.masks, tiny.masks, frames, store),
+                heavy.masks,
+                CostModel(0),
+                24,
+                extra_gt={"davis": gt},
+            )
+            rows.append(
+                {
+                    "seq": seq,
+                    "d": d,
+                    "strategy": s.name,
+                    "frames": len(pf),
+                    "iou": pf.iou.mean(),
+                    "iou_davis": pf[~pf.gt_empty_davis].iou_davis.mean(),
+                    "flow_calls": summ["flow_calls"],
+                    "warp_calls": summ["warp_calls"],
+                    "heavy_calls": summ["heavy_calls"],
+                    "tiny_calls": 0,
+                }
+            )
     return rows
 
 
@@ -84,23 +118,41 @@ def main():
         out.attrs[f"d_real_{fps}"] = math.ceil(b["heavy_ms"] / (1000 / fps))
     out.to_csv(Path(a.run_root) / "latency.csv", index=False)
     print(out.to_string(index=False))
-    print("measured heavy latency on this machine =", b["heavy_ms"], "ms ->",
-          {k: v for k, v in out.attrs.items()}, "frames")
+    print(
+        "measured heavy latency on this machine =",
+        b["heavy_ms"],
+        "ms ->",
+        {k: v for k, v in out.attrs.items()},
+        "frames",
+    )
 
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharex=True)
-    style = {"tiny": ("tab:blue", "small model every frame"), "late_hold_last": ("tab:red", "big model alone (stale)"),
-             "catchup_chained": ("tab:green", "catch-up warp, chained"),
-             "catchup_straight": ("tab:olive", "catch-up warp, straight")}
-    for ax, col, lab in ((axes[0], "mean_iou_davis", "IoU vs DAVIS hand labels"),
-                         (axes[1], "mean_iou", "IoU vs big model on the current frame")):
+    style = {
+        "tiny": ("tab:blue", "small model every frame"),
+        "late_hold_last": ("tab:red", "big model alone (stale)"),
+        "catchup_chained": ("tab:green", "catch-up warp, chained"),
+        "catchup_straight": ("tab:olive", "catch-up warp, straight"),
+    }
+    for ax, col, lab in (
+        (axes[0], "mean_iou_davis", "IoU vs DAVIS hand labels"),
+        (axes[1], "mean_iou", "IoU vs big model on the current frame"),
+    ):
         for s, (c, name) in style.items():
             q = out[out.strategy == s].sort_values("d")
             ax.plot(q.d, q[col], marker="o", ms=4, color=c, label=name)
         for fps, ls in ((24, ":"), (30, "--")):
             d = out.attrs[f"d_real_{fps}"]
             ax.axvline(d, color="grey", ls=ls, lw=1)
-            ax.text(d, 0.02, f" measured d @{fps} fps", rotation=90, fontsize=7,
-                    color="grey", va="bottom", transform=ax.get_xaxis_transform())
+            ax.text(
+                d,
+                0.02,
+                f" measured d @{fps} fps",
+                rotation=90,
+                fontsize=7,
+                color="grey",
+                va="bottom",
+                transform=ax.get_xaxis_transform(),
+            )
         ax.set_xlabel("big-model latency d (frames late); big model runs every d frames")
         ax.set_ylabel(lab)
         ax.grid(alpha=0.3)

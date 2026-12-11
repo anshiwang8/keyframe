@@ -10,6 +10,7 @@ buffered per-frame flows when it lands (Li et al., CVPR 2018 style catch-up). It
 the stale heavy mask, so the demo can show naive hold-last side by side with the same heavy
 results.
 """
+
 from __future__ import annotations
 
 import threading
@@ -32,10 +33,25 @@ class StepInfo:
 
 
 class SyncPipeline:
-    def __init__(self, mode: str, heavy=None, tiny=None, flow: DISFlow | None = None, n: int = 8, refiner=None):
+    def __init__(
+        self,
+        mode: str,
+        heavy=None,
+        tiny=None,
+        flow: DISFlow | None = None,
+        n: int = 8,
+        refiner=None,
+    ):
         if mode not in MODES:
             raise ValueError(mode)
-        self.mode, self.heavy, self.tiny, self.flow, self.n, self.refiner = mode, heavy, tiny, flow, n, refiner
+        self.mode, self.heavy, self.tiny, self.flow, self.n, self.refiner = (
+            mode,
+            heavy,
+            tiny,
+            flow,
+            n,
+            refiner,
+        )
         self.t, self.prev, self.key_frame, self.key_mask, self.soft = -1, None, None, None, None
 
     def step(self, frame: np.ndarray) -> tuple[np.ndarray, StepInfo]:
@@ -153,7 +169,9 @@ class AsyncCatchUp:
                 self._job = (t, frame.copy())
             self._busy_k = t
             self._wake.set()
-        for j in [j for j in self.flows if j <= self._busy_k]:  # flows before the in-flight key are dead
+        for j in [
+            j for j in self.flows if j <= self._busy_k
+        ]:  # flows before the in-flight key are dead
             del self.flows[j]
 
         out = None if self.soft is None else self.soft > 0.5

@@ -15,12 +15,12 @@ refined = sigmoid(logit(warped) + band * upsample(delta)), inside the crop; unch
 
 Runs with PyTorch, or with ONNX Runtime after `export_onnx` (smaller per-call overhead).
 """
+
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
-
-import json
 
 import cv2
 import numpy as np
@@ -33,6 +33,7 @@ EPS = 1e-3
 def logit(p):
     p = np.clip(p, EPS, 1 - EPS)
     return np.log(p / (1 - p))
+
 
 WIDTHS = (8, 12, 20)
 _K = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
@@ -82,7 +83,11 @@ class RefinerLite:
 
     def save(self, path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        widths = (self.net.e1[0].out_channels, self.net.e2[0].out_channels, self.net.e3[0].out_channels)
+        widths = (
+            self.net.e1[0].out_channels,
+            self.net.e2[0].out_channels,
+            self.net.e3[0].out_channels,
+        )
         import torch
 
         torch.save({"state": self.net.state_dict(), "size": self.size, "widths": widths}, path)
@@ -90,10 +95,19 @@ class RefinerLite:
     def export_onnx(self, path):
         import torch
 
-        Path(path).with_suffix(".json").write_text(json.dumps({"size": self.size, "params": self.params}))
+        Path(path).with_suffix(".json").write_text(
+            json.dumps({"size": self.size, "params": self.params})
+        )
         x = torch.zeros(1, 4, self.size, self.size)
-        torch.onnx.export(self.net.eval(), x, str(path), input_names=["x"], output_names=["delta"], opset_version=17,
-                          dynamo=False)
+        torch.onnx.export(
+            self.net.eval(),
+            x,
+            str(path),
+            input_names=["x"],
+            output_names=["delta"],
+            opset_version=17,
+            dynamo=False,
+        )
 
     def use_onnx(self, path, threads: int = 1):
         import onnxruntime as ort

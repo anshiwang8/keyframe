@@ -30,6 +30,7 @@ flow only has to explain the subject's own motion.
 - "gyro": the homography comes from `oracle.homs[t]` (noisy gyro, see scripts/ego.py).
 - "klt": KLT corners outside the person's box + RANSAC homography, from the frames alone.
 """
+
 from __future__ import annotations
 
 import time
@@ -75,7 +76,9 @@ class Dis:
         else:
             sw, sh = w, h
         if self.ocl:
-            f = self._dis.calc(cv2.UMat(np.ascontiguousarray(dst)), cv2.UMat(np.ascontiguousarray(src)), None).get()
+            f = self._dis.calc(
+                cv2.UMat(np.ascontiguousarray(dst)), cv2.UMat(np.ascontiguousarray(src)), None
+            ).get()
         else:
             f = self._dis.calc(np.ascontiguousarray(dst), np.ascontiguousarray(src), None)
         if s != 1:
@@ -108,7 +111,11 @@ def klt_homography(prev_g, g, exclude=None, max_pts=200):
         return np.eye(3)
     h, w = prev_g.shape  # reject degenerate fits: no corner may move more than a third of the frame
     xs, ys = _apply_h(H, np.array([0, w, 0, w], float), np.array([0, 0, h, h], float))
-    if not np.all(np.isfinite(xs)) or np.abs(xs - [0, w, 0, w]).max() > w / 3 or np.abs(ys - [0, 0, h, h]).max() > h / 3:
+    if (
+        not np.all(np.isfinite(xs))
+        or np.abs(xs - [0, w, 0, w]).max() > w / 3
+        or np.abs(ys - [0, 0, h, h]).max() > h / 3
+    ):
         return np.eye(3)
     return H
 
@@ -132,7 +139,9 @@ class EffChained:
     ego: str | None = None
     refiner: object = None  # RefinerLite on the output (the chain itself stays unrefined)
     refiner_tag: str = ""
-    refiner_path: str | None = None  # load a RefinerLite (ONNX Runtime, CPU) by path, e.g. for render_video specs
+    refiner_path: str | None = (
+        None  # load a RefinerLite (ONNX Runtime, CPU) by path, e.g. for render_video specs
+    )
     label: str = ""
     name: str = "eff"
     _grid: tuple = field(default=None, repr=False)
@@ -178,10 +187,14 @@ class EffChained:
                 return np.zeros_like(soft), st
             if H is not None:  # the box lives on the anchor: move its corners to the current frame
                 y0, y1, x0, x1 = box
-                xs, ys = _apply_h(H, np.array([x0, x1, x0, x1], float), np.array([y0, y0, y1, y1], float))
+                xs, ys = _apply_h(
+                    H, np.array([x0, x1, x0, x1], float), np.array([y0, y0, y1, y1], float)
+                )
                 y0, y1 = max(0, int(ys.min())), min(h, int(np.ceil(ys.max())))
                 x0, x1 = max(0, int(xs.min())), min(w, int(np.ceil(xs.max())))
-                if y1 - y0 < 32 or x1 - x0 < 32:  # DIS needs a few patches; also guards bad homographies
+                if (
+                    y1 - y0 < 32 or x1 - x0 < 32
+                ):  # DIS needs a few patches; also guards bad homographies
                     return np.zeros_like(soft), st
                 box = (y0, y1, x0, x1)
         else:
@@ -200,10 +213,15 @@ class EffChained:
         f = self.flow(cur, src)
         if self.fb:
             fwd = self.flow(src, cur)
-            back = cv2.remap(fwd, cx - x0 + f[..., 0], cy - y0 + f[..., 1], cv2.INTER_LINEAR,
-                             borderMode=cv2.BORDER_REPLICATE)
+            back = cv2.remap(
+                fwd,
+                cx - x0 + f[..., 0],
+                cy - y0 + f[..., 1],
+                cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_REPLICATE,
+            )
             r2 = ((f + back) ** 2).sum(-1)
-            tol = 0.01 * ((f ** 2).sum(-1) + (back ** 2).sum(-1)) + 0.5
+            tol = 0.01 * ((f**2).sum(-1) + (back**2).sum(-1)) + 0.5
             c = np.exp(-r2 / tol).astype(np.float32)
             k = (15, 15)
             den = cv2.blur(c, k) + 1e-3
@@ -213,7 +231,9 @@ class EffChained:
         if H is not None:
             mx, my = _apply_h(Hi, mx, my)
             mx, my = mx.astype(np.float32), my.astype(np.float32)
-        crop = cv2.remap(soft, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        crop = cv2.remap(
+            soft, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0
+        )
         if self.snap is not None:
             crop = guided_filter(cur.astype(np.float32) / 255, crop, self.snap_r, self.snap)
         m = crop > 0.5
@@ -224,7 +244,9 @@ class EffChained:
                 if self.trigger == "fb":
                     st["fb_err"] = float(1 - c[band].mean())
                 else:
-                    pw = cv2.remap(anchor_g, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                    pw = cv2.remap(
+                        anchor_g, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+                    )
                     st["resid"] = float(np.abs(pw.astype(np.int16) - cur)[band].mean())
         if self.trigger == "motion" and m.any():
             st["motion"] = float(np.hypot(f[..., 0], f[..., 1])[m].mean())
@@ -238,8 +260,9 @@ class EffChained:
             return soft
         y0, y1, x0, x1 = box
         out = np.zeros_like(soft)
-        out[y0:y1, x0:x1] = guided_filter(g[y0:y1, x0:x1].astype(np.float32) / 255, soft[y0:y1, x0:x1],
-                                          self.snap_r, self.snap)
+        out[y0:y1, x0:x1] = guided_filter(
+            g[y0:y1, x0:x1].astype(np.float32) / 255, soft[y0:y1, x0:x1], self.snap_r, self.snap
+        )
         return out
 
     def _moved(self, soft, g, anchor_g):
@@ -279,7 +302,11 @@ class EffChained:
                 elif self.ego == "klt":
                     box = roi_box(soft > 0.5, 0.15, 16)
                     H = klt_homography(prev_g, g, box) @ H_acc
-                if self.gate is not None and self._moved(soft, g, anchor_g) < self.gate and H is None:
+                if (
+                    self.gate is not None
+                    and self._moved(soft, g, anchor_g) < self.gate
+                    and H is None
+                ):
                     pass  # reuse the mask; anchor stays, so slow drift keeps adding up against it
                 else:
                     soft, st = self._step(soft, g, anchor_g, H)
@@ -306,7 +333,9 @@ class EffChained:
                 if self.snap_key:
                     t1 = time.perf_counter()
                     soft = self._snap_full(soft, g)
-                    cheap_ms += (time.perf_counter() - t1) * 1e3  # billed, though keyframe cheap_ms isn't pooled
+                    cheap_ms += (
+                        time.perf_counter() - t1
+                    ) * 1e3  # billed, though keyframe cheap_ms isn't pooled
                 anchor_g, H_acc, motion_acc = g, np.eye(3), 0.0
                 area0 = max(1.0, float((soft > 0.5).sum()))
             out = soft
@@ -316,8 +345,16 @@ class EffChained:
                 cheap_ms += (time.perf_counter() - t1) * 1e3
                 oracle.counts.refine += 1
             prev_g = g
-            yield out > 0.5, {"keyframe": fire, "since_key": t - k, "cheap_ms": cheap_ms, "flowed": flowed,
-                               "sig": sig}
+            yield (
+                out > 0.5,
+                {
+                    "keyframe": fire,
+                    "since_key": t - k,
+                    "cheap_ms": cheap_ms,
+                    "flowed": flowed,
+                    "sig": sig,
+                },
+            )
 
 
 class EffPipeline:

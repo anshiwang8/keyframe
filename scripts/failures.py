@@ -12,6 +12,7 @@ Then IoU vs DAVIS per bucket for each strategy at that N. Also scores the DAVIS 
 clip with ball caches (runs/davis_ball/) as a small-fast-object case, if present.
 Writes runs/davis/failures.csv and docs/stage4/failures.png.
 """
+
 import argparse
 from multiprocessing import Pool
 from pathlib import Path
@@ -28,7 +29,14 @@ from keyframe_lab.cache import MaskCache
 from keyframe_lab.davis import jpeg_dir, load_ids, person_gt
 from keyframe_lab.evaluate import CostModel, evaluate
 from keyframe_lab.flow import DISFlow
-from keyframe_lab.strategies import FlowStore, HoldLast, Oracle, TinyEveryFrame, WarpChained, WarpStraight
+from keyframe_lab.strategies import (
+    FlowStore,
+    HoldLast,
+    Oracle,
+    TinyEveryFrame,
+    WarpChained,
+    WarpStraight,
+)
 from keyframe_lab.video import load_frames
 
 
@@ -49,8 +57,16 @@ def features(job):
             f = dis(frames[t], frames[t - 1]).flow
             mag = float(np.sqrt((f[m] ** 2).sum(-1)).mean())
         present = lambda i: {o for o in g.person_ids if (ids[i] == o).any()}  # noqa: E731
-        rows.append({"seq": seq, "t": t, "since_key": t - k, "motion": mag,
-                     "area_ratio": m.sum() / max(g.mask[k].sum(), 1), "new_person": bool(present(t) - present(k))})
+        rows.append(
+            {
+                "seq": seq,
+                "t": t,
+                "since_key": t - k,
+                "motion": mag,
+                "area_ratio": m.sum() / max(g.mask[k].sum(), 1),
+                "new_person": bool(present(t) - present(k)),
+            }
+        )
     return rows
 
 
@@ -67,19 +83,35 @@ def main():
     seqs = pd.read_csv(Path(a.run_root) / "sequences.csv")
     seqs = sorted(seqs[seqs.kept].seq)
     with Pool(a.workers) as pool:
-        feats = pd.DataFrame([r for rows in pool.map(features, [(s, a) for s in seqs]) for r in rows])
+        feats = pd.DataFrame(
+            [r for rows in pool.map(features, [(s, a) for s in seqs]) for r in rows]
+        )
     fast = feats.motion.quantile(0.75)
     feats["bucket"] = np.select(
-        [feats.since_key == 0, feats.new_person | (feats.area_ratio > 1.5), feats.area_ratio < 0.67,
-         feats.motion >= fast],
-        ["keyframe", "entering", "occlusion", "fast"], "normal")
+        [
+            feats.since_key == 0,
+            feats.new_person | (feats.area_ratio > 1.5),
+            feats.area_ratio < 0.67,
+            feats.motion >= fast,
+        ],
+        ["keyframe", "entering", "occlusion", "fast"],
+        "normal",
+    )
 
     pf = pd.read_csv(Path(a.run_root) / "per_frame.csv.gz")
     pf["flow"] = pf["flow"].fillna("")
-    sel = (((pf.strategy.isin(["hold_last"])) & (pf.N == a.n))
-           | ((pf.strategy.isin(["warp_chained", "warp_straight"])) & (pf.N == a.n) & (pf.flow == "medium"))
-           | (pf.strategy == "tiny"))
-    pf = pf[sel & ~pf.gt_empty_davis].merge(feats[["seq", "t", "bucket", "motion"]], on=["seq", "t"])
+    sel = (
+        ((pf.strategy.isin(["hold_last"])) & (pf.N == a.n))
+        | (
+            (pf.strategy.isin(["warp_chained", "warp_straight"]))
+            & (pf.N == a.n)
+            & (pf.flow == "medium")
+        )
+        | (pf.strategy == "tiny")
+    )
+    pf = pf[sel & ~pf.gt_empty_davis].merge(
+        feats[["seq", "t", "bucket", "motion"]], on=["seq", "t"]
+    )
     pf = pf[pf.bucket != "keyframe"]
     tab = pf.pivot_table(index="bucket", columns="strategy", values="iou_davis", aggfunc="mean")
     tab["frames"] = pf[pf.strategy == "tiny"].groupby("bucket").size()
@@ -94,29 +126,57 @@ def main():
         store = FlowStore(frames, DISFlow("medium"))
         row = {}
         for s in (HoldLast(a.n), WarpChained(a.n), WarpStraight(a.n), TinyEveryFrame()):
-            _, q = evaluate(s, Oracle(h.masks, tn.masks, frames, store), h.masks, CostModel(0), 24, extra_gt={"davis": gt})
+            _, q = evaluate(
+                s,
+                Oracle(h.masks, tn.masks, frames, store),
+                h.masks,
+                CostModel(0),
+                24,
+                extra_gt={"davis": gt},
+            )
             q = q[(q.since_key > 0) | (s.name == "tiny")]
             row[s.name] = q[~q.gt_empty_davis].iou_davis.mean()
-        _, q = evaluate(HoldLast(1), Oracle(h.masks), h.masks, CostModel(0), 24, extra_gt={"davis": gt})
+        _, q = evaluate(
+            HoldLast(1), Oracle(h.masks), h.masks, CostModel(0), 24, extra_gt={"davis": gt}
+        )
         row["heavy_vs_davis"] = q[~q.gt_empty_davis].iou_davis.mean()
         row["frames"] = int((~q.gt_empty_davis).sum())
         tab.loc["soccer ball (separate clip)"] = pd.Series(row)
-    tab = tab.reindex([b for b in ["normal", "fast", "entering", "occlusion", "soccer ball (separate clip)"] if b in tab.index])
+    tab = tab.reindex(
+        [
+            b
+            for b in ["normal", "fast", "entering", "occlusion", "soccer ball (separate clip)"]
+            if b in tab.index
+        ]
+    )
     tab.to_csv(Path(a.run_root) / "failures.csv")
     print(f"fast = mean person flow >= {fast:.1f} px/frame (top quarter)")
     with pd.option_context("display.width", 200, "display.float_format", "{:.3f}".format):
         print(tab)
 
     cols = [c for c in ["hold_last", "warp_chained", "warp_straight", "tiny"] if c in tab]
-    colors = {"hold_last": "tab:red", "warp_chained": "tab:green", "warp_straight": "tab:olive", "tiny": "tab:blue"}
+    colors = {
+        "hold_last": "tab:red",
+        "warp_chained": "tab:green",
+        "warp_straight": "tab:olive",
+        "tiny": "tab:blue",
+    }
     fig, ax = plt.subplots(figsize=(9, 4))
     x = np.arange(len(tab))
     w = 0.8 / len(cols)
     for i, c in enumerate(cols):
-        ax.bar(x + i * w - 0.4 + w / 2, tab[c], w, color=colors[c], label=c.replace("_", " ") + (f" N={a.n}" if c != "tiny" else ""))
+        ax.bar(
+            x + i * w - 0.4 + w / 2,
+            tab[c],
+            w,
+            color=colors[c],
+            label=c.replace("_", " ") + (f" N={a.n}" if c != "tiny" else ""),
+        )
     ax.set_xticks(x, [f"{b}\n({int(n)} frames)" for b, n in zip(tab.index, tab.frames)], fontsize=8)
     ax.set_ylabel("IoU vs DAVIS hand labels")
-    ax.set_title(f"Where warping fails (non-key frames, N={a.n}, fast = top-quarter motion >= {fast:.0f} px/frame)")
+    ax.set_title(
+        f"Where warping fails (non-key frames, N={a.n}, fast = top-quarter motion >= {fast:.0f} px/frame)"
+    )
     ax.legend(fontsize=8)
     ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()

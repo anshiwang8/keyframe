@@ -13,7 +13,7 @@ def _head(box_xywh_in, cls=0, nc=80, nm=32, n=10, score=0.9):
     cx, cy = box_xywh_in[0] + box_xywh_in[2] / 2, box_xywh_in[1] + box_xywh_in[3] / 2
     out0[0, :4, 0] = [cx, cy, box_xywh_in[2], box_xywh_in[3]]
     out0[0, 4 + cls, 0] = score
-    out0[0, 4 + nc:, 0] = 1.0  # coefficients . protos > 0 everywhere: mask = the box
+    out0[0, 4 + nc :, 0] = 1.0  # coefficients . protos > 0 everywhere: mask = the box
     return out0
 
 
@@ -42,8 +42,12 @@ def test_person_mask_ignores_other_class_and_low_score():
     in_hw, (h0, w0) = (640, 640), (480, 854)
     _, r, pad = letterbox(np.zeros((h0, w0, 3), np.uint8), in_hw)
     protos = np.ones((1, 32, 160, 160), np.float32)
-    assert not person_mask(_head((10, 150, 100, 200), cls=2), protos, (h0, w0), in_hw, r, pad, cls=0).any()
-    assert not person_mask(_head((10, 150, 100, 200), score=0.1), protos, (h0, w0), in_hw, r, pad, cls=0).any()
+    assert not person_mask(
+        _head((10, 150, 100, 200), cls=2), protos, (h0, w0), in_hw, r, pad, cls=0
+    ).any()
+    assert not person_mask(
+        _head((10, 150, 100, 200), score=0.1), protos, (h0, w0), in_hw, r, pad, cls=0
+    ).any()
 
 
 def test_playback_order_has_no_cuts():

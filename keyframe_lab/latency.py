@@ -15,6 +15,7 @@ extra remaps, and d flow fields of memory.
 All three strategies output None until the first heavy result arrives (frame d); scoring
 skips those frames, so compare on frames t >= d.
 """
+
 from __future__ import annotations
 
 from collections import deque
@@ -74,10 +75,15 @@ class CatchUpChained:
             if t in pending:
                 key, m = pending.pop(t)
                 m = m.astype(np.float32)
-                for f in list(buf)[len(buf) - (t - key):] if t > key else []:  # flows k+1 .. t, oldest first
+                for f in (
+                    list(buf)[len(buf) - (t - key) :] if t > key else []
+                ):  # flows k+1 .. t, oldest first
                     m = oracle.warp(m, f)
                 soft = m
-            yield (None if soft is None else soft > 0.5), {"since_key": None if key is None else t - key}
+            yield (
+                (None if soft is None else soft > 0.5),
+                {"since_key": None if key is None else t - key},
+            )
 
 
 @dataclass

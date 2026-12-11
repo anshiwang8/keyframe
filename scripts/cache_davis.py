@@ -4,6 +4,7 @@
 
 Writes runs/davis/<seq>/<model>.npz. Skips sequences already cached, so it can be resumed.
 """
+
 import argparse
 from pathlib import Path
 

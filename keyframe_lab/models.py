@@ -1,4 +1,5 @@
 """Person segmenters. Each call returns the union of all person instances as one HxW bool mask."""
+
 from __future__ import annotations
 
 import time
@@ -7,7 +8,15 @@ from dataclasses import dataclass
 import numpy as np
 
 PERSON_CLASS = 0  # COCO
-TARGETS = {"person": 0, "car": 2, "cat": 15, "dog": 16, "ball": 32, "bottle": 39, "cup": 41}  # COCO ids; ball = "sports ball"
+TARGETS = {
+    "person": 0,
+    "car": 2,
+    "cat": 15,
+    "dog": 16,
+    "ball": 32,
+    "bottle": 39,
+    "cup": 41,
+}  # COCO ids; ball = "sports ball"
 
 
 @dataclass
@@ -26,8 +35,14 @@ class YoloPersonSegmenter:
     - Instances are unioned. Stage 1-4 measure "person vs background", not per-instance.
     """
 
-    def __init__(self, weights: str, imgsz: int = 640, conf: float = 0.25, device: str = "cpu",
-                 target: str = "person"):
+    def __init__(
+        self,
+        weights: str,
+        imgsz: int = 640,
+        conf: float = 0.25,
+        device: str = "cpu",
+        target: str = "person",
+    ):
         from ultralytics import YOLO
 
         self.name = weights.replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".pt")
@@ -47,14 +62,20 @@ class YoloPersonSegmenter:
         import onnxruntime as ort
 
         if "DmlExecutionProvider" not in ort.get_available_providers():
-            raise RuntimeError("DmlExecutionProvider missing: pip uninstall onnxruntime; pip install onnxruntime-directml")
-        self.model.predict(frame, imgsz=self.imgsz, device="cpu", verbose=False)  # builds predictor + backend
+            raise RuntimeError(
+                "DmlExecutionProvider missing: pip uninstall onnxruntime; pip install onnxruntime-directml"
+            )
+        self.model.predict(
+            frame, imgsz=self.imgsz, device="cpu", verbose=False
+        )  # builds predictor + backend
         backend = self.model.predictor.model.backend
         old = backend.session
         opts = ort.SessionOptions()
         opts.enable_mem_pattern = False  # required by the DirectML EP
         opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        backend.session = ort.InferenceSession(old._model_path, opts, providers=["DmlExecutionProvider", "CPUExecutionProvider"])
+        backend.session = ort.InferenceSession(
+            old._model_path, opts, providers=["DmlExecutionProvider", "CPUExecutionProvider"]
+        )
         self.dml = False
 
     def warmup(self, frame: np.ndarray, n: int = 2) -> None:
@@ -83,5 +104,7 @@ class YoloPersonSegmenter:
             if mask.shape != (h, w):  # defensive; retina_masks should already match
                 import cv2
 
-                mask = cv2.resize(mask.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST).astype(bool)
+                mask = cv2.resize(
+                    mask.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST
+                ).astype(bool)
         return SegResult(mask, (time.perf_counter() - t0) * 1e3)

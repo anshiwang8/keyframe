@@ -22,6 +22,7 @@ Isolated numbers come from scripts/bench_pipeline.py.
 
 Keys: q quits.
 """
+
 import argparse
 import time
 from collections import deque
@@ -39,16 +40,28 @@ p = argparse.ArgumentParser()
 p.add_argument("--source", default="0", help="webcam index or video path")
 p.add_argument("--davis", help="DAVIS root: replay a sequence at --fps with IoU vs its labels")
 p.add_argument("--seq", default="dance-twirl")
-p.add_argument("--cache-root", default="runs/davis", help="heavy caches, used to pick which DAVIS objects are people")
+p.add_argument(
+    "--cache-root",
+    default="runs/davis",
+    help="heavy caches, used to pick which DAVIS objects are people",
+)
 p.add_argument("--fps", type=float, default=24, help="replay rate for --davis and video files")
 p.add_argument("--loops", type=int, default=2, help="--davis: play the sequence this many times")
 p.add_argument("--heavy", default="weights/yolo11x-seg.pt")
 p.add_argument("--tiny", default="weights/yolo11n-seg.pt")
-p.add_argument("--device", default="cpu", help="cpu, or dml (ONNX Runtime DirectML, needs an .onnx big model)")
-p.add_argument("--target", default="person", choices=sorted(TARGETS), help="ball = COCO sports ball")
-p.add_argument("--flow", default="medium", help="DIS preset[@scale]; fast@0.5 is ~13x cheaper but tracks worse")
+p.add_argument(
+    "--device", default="cpu", help="cpu, or dml (ONNX Runtime DirectML, needs an .onnx big model)"
+)
+p.add_argument(
+    "--target", default="person", choices=sorted(TARGETS), help="ball = COCO sports ball"
+)
+p.add_argument(
+    "--flow", default="medium", help="DIS preset[@scale]; fast@0.5 is ~13x cheaper but tracks worse"
+)
 p.add_argument("--long-side", type=int, default=640)
-p.add_argument("--torch-threads", type=int, default=None, help="leave a core free for capture + flow")
+p.add_argument(
+    "--torch-threads", type=int, default=None, help="leave a core free for capture + flow"
+)
 p.add_argument("--history", type=int, default=150, help="frames shown in the graphs")
 p.add_argument("--record", help="write the composite to this mp4")
 p.add_argument("--headless", action="store_true", help="no window (for --record on a server)")
@@ -82,7 +95,10 @@ if a.davis:
         target = person_gt(ids, MaskCache.load(cache).masks).mask
     else:  # every labeled object counts; pick a clip whose labeled objects are the target
         target = ids > 0
-    gt_masks = [cv2.resize(m.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST).astype(bool) for m in target]
+    gt_masks = [
+        cv2.resize(m.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST).astype(bool)
+        for m in target
+    ]
 
     def frames():
         for _ in range(a.loops):
@@ -101,7 +117,10 @@ else:
                 return
             yield resize(f), None
 
-paced = bool(a.davis) or not a.source.isdigit()  # files and replays play at --fps; a webcam paces itself
+
+paced = (
+    bool(a.davis) or not a.source.isdigit()
+)  # files and replays play at --fps; a webcam paces itself
 
 # ------------------------------------------------------------------ drawing
 RED, BLUE, GREEN = (60, 60, 230), (230, 140, 40), (60, 200, 60)
@@ -136,11 +155,17 @@ def graph(width, height, series, ticks, n):
     lx = 8
     for label, vals, color, ymax in series:
         off = n - len(vals)
-        pts = [(x(i + off), top + ph - int(min(max(v / ymax, 0), 1) * ph)) for i, v in enumerate(vals) if v == v]
+        pts = [
+            (x(i + off), top + ph - int(min(max(v / ymax, 0), 1) * ph))
+            for i, v in enumerate(vals)
+            if v == v
+        ]
         if len(pts) > 1:
             cv2.polylines(g, [np.array(pts, np.int32)], False, color, 1, cv2.LINE_AA)
         last = next((v for v in reversed(vals) if v == v), None)
-        txt = label if last is None else f"{label} {last:.2f}" if ymax <= 1 else f"{label} {last:.0f}"
+        txt = (
+            label if last is None else f"{label} {last:.2f}" if ymax <= 1 else f"{label} {last:.0f}"
+        )
         cv2.putText(g, txt, (lx, 15), cv2.FONT_HERSHEY_SIMPLEX, 0.4, color, 1, cv2.LINE_AA)
         lx += int(7.5 * len(txt)) + 12
     return g
@@ -156,8 +181,10 @@ tiny.warmup(first)
 preset, _, scale = a.flow.partition("@")
 eng = AsyncCatchUp(heavy, DISFlow(preset, float(scale or 1)), confidence=True)
 H = a.history
-hist = {k: deque(maxlen=H) for k in
-        ("iou_h", "iou_t", "iou_k", "stale_h", "ms_t", "ms_k", "conf", "tick")}
+hist = {
+    k: deque(maxlen=H)
+    for k in ("iou_h", "iou_t", "iou_k", "stale_h", "ms_t", "ms_k", "conf", "tick")
+}
 writer, fps, last = None, 0.0, time.perf_counter()
 key_t = None  # frame index of the big-model input currently shown in panel 1
 try:
@@ -169,7 +196,9 @@ try:
             key_t = eng.t - eng.last_latency_frames
         conf = np.nan
         if eng.conf is not None:
-            region = warped if warped is not None and warped.any() else np.ones(eng.conf.shape, bool)
+            region = (
+                warped if warped is not None and warped.any() else np.ones(eng.conf.shape, bool)
+            )
             conf = float(eng.conf[region].mean())
         hist["tick"].append(info.keyframe)
         hist["stale_h"].append(np.nan if key_t is None else eng.t - key_t)
@@ -183,11 +212,26 @@ try:
             hist["iou_k"].append(iou(warped, g) if warped is not None else np.nan)
 
         d, hms = eng.last_latency_frames, eng.last_heavy_ms
-        lag = f"{hms:.0f} ms per result, lands {d} frames late" if d is not None else "waiting for first result"
+        lag = (
+            f"{hms:.0f} ms per result, lands {d} frames late"
+            if d is not None
+            else "waiting for first result"
+        )
         p1 = paint(frame, stale, RED, "1. big model alone (YOLO11x-seg)", lag)
-        p2 = paint(frame, small.mask, BLUE, "2. small model every frame (YOLO11n-seg)", f"{small.ms:.0f} ms per frame")
-        p3 = paint(frame, warped, GREEN, "3. big model + DIS flow (keyframes)",
-                   f"{info.ms:.1f} ms/frame cheap path | flow buffer {eng.buffer_bytes / 1e6:.1f} MB | {fps:.1f} fps")
+        p2 = paint(
+            frame,
+            small.mask,
+            BLUE,
+            "2. small model every frame (YOLO11n-seg)",
+            f"{small.ms:.0f} ms per frame",
+        )
+        p3 = paint(
+            frame,
+            warped,
+            GREEN,
+            "3. big model + DIS flow (keyframes)",
+            f"{info.ms:.1f} ms/frame cheap path | flow buffer {eng.buffer_bytes / 1e6:.1f} MB | {fps:.1f} fps",
+        )
         w = frame.shape[1]
         gh = max(140, frame.shape[0] // 3)
         s1 = [("stale frames", hist["stale_h"], RED, 30)]
@@ -205,7 +249,9 @@ try:
         if a.record:
             if writer is None:
                 Path(a.record).parent.mkdir(parents=True, exist_ok=True)
-                writer = cv2.VideoWriter(a.record, cv2.VideoWriter_fourcc(*"mp4v"), a.fps, comp.shape[1::-1])
+                writer = cv2.VideoWriter(
+                    a.record, cv2.VideoWriter_fourcc(*"mp4v"), a.fps, comp.shape[1::-1]
+                )
             writer.write(comp)
         if not a.headless:
             cv2.imshow("keyframe: big model | small model | big model + flow", comp)
@@ -225,5 +271,7 @@ finally:
     if not a.headless:
         cv2.destroyAllWindows()
 if gt_masks is not None and hist["iou_k"]:
-    print(f"mean IoU, last {len(hist['iou_k'])} frames: big alone {np.nanmean(hist['iou_h']):.3f} | "
-          f"small {np.nanmean(hist['iou_t']):.3f} | big + flow {np.nanmean(hist['iou_k']):.3f}")
+    print(
+        f"mean IoU, last {len(hist['iou_k'])} frames: big alone {np.nanmean(hist['iou_h']):.3f} | "
+        f"small {np.nanmean(hist['iou_t']):.3f} | big + flow {np.nanmean(hist['iou_k']):.3f}"
+    )

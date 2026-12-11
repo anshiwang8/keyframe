@@ -7,6 +7,7 @@ On YOLO11m-seg with the VitisAI EP from Windows ML (driver 32.0.201), blocks 0-9
 (corr > 0.998) and model.10 (C2PSA attention) drops to 0.51; everything after inherits it.
 That is why `export_onnx.py --npu` keeps the attention block in float.
 """
+
 import argparse
 import sys
 from pathlib import Path
@@ -37,10 +38,17 @@ for nm in names:
 dbg = str(Path(a.model).with_name(Path(a.model).stem + "_dbg.onnx"))
 onnx.save(m, dbg)
 
-hw = tuple(int(d) for d in ort.InferenceSession(a.model, providers=["CPUExecutionProvider"]).get_inputs()[0].shape[2:])
+hw = tuple(
+    int(d)
+    for d in ort.InferenceSession(a.model, providers=["CPUExecutionProvider"])
+    .get_inputs()[0]
+    .shape[2:]
+)
 x = letterbox(load_frames(a.clip)[a.frame], hw)[0]
 cpu, npu = make_session(dbg, "cpu"), make_session(dbg, "npu")
 inp = cpu.get_inputs()[0].name
 for nm, c, n in zip(names, cpu.run(names, {inp: x}), npu.run(names, {inp: x})):
     c, n = c.astype(np.float32).ravel(), n.astype(np.float32).ravel()
-    print(f"{nm.split('/')[1]:9s} corr {np.corrcoef(c, n)[0, 1]:.4f}  mean |diff| {np.abs(c - n).mean():.2f}")
+    print(
+        f"{nm.split('/')[1]:9s} corr {np.corrcoef(c, n)[0, 1]:.4f}  mean |diff| {np.abs(c - n).mean():.2f}"
+    )

@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff==0.16.9"]
 # heavy model via ONNX Runtime; on Windows swap onnxruntime for onnxruntime-directml (iGPU)
 # or use the Ryzen AI Software env (NPU), see README
 accel = ["onnx>=1.16", "onnxruntime>=1.18", "psutil>=5.9"]
@@ -27,3 +27,17 @@ packages = ["keyframe_lab"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+# scripts/ is on sys.path for sibling imports (e.g. eff_report.py imports run_eff)
+src = [".", "scripts"]
+
+[tool.ruff.lint]
+# Pyflakes (F), pycodestyle errors that the formatter can't fix (E4 imports, E7 statements,
+# E9 syntax) and import ordering (I). Line length is left to the formatter.
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["keyframe_lab"]

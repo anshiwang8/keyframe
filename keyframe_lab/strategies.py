@@ -6,6 +6,7 @@ from those counts, never from what a strategy claims, so a strategy can't under-
 Offline idealization (stages 1-2): a heavy call's result is available on the same frame it is
 requested. `latency.py` (Stage 3) drops that assumption.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -26,8 +27,13 @@ class CallCounts:
 class Oracle:
     """Model access for strategies, backed by caches, with call counting."""
 
-    def __init__(self, heavy: np.ndarray, tiny: np.ndarray | None = None, frames: np.ndarray | None = None,
-                 flows: "FlowStore | None" = None):
+    def __init__(
+        self,
+        heavy: np.ndarray,
+        tiny: np.ndarray | None = None,
+        frames: np.ndarray | None = None,
+        flows: "FlowStore | None" = None,
+    ):
         self._heavy, self._tiny, self._frames = heavy, tiny, frames
         self._flows = flows
         self.counts = CallCounts()
