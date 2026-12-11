@@ -1,4 +1,4 @@
-"""Week 7 summary tables from the run_eff.py / run_npu_async.py outputs -> docs/eff/*.csv.
+"""Stage 7 summary tables from the run_eff.py / run_npu_async.py outputs -> docs/eff/*.csv.
 
     python scripts/eff_report.py
 """

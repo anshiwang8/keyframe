@@ -1,6 +1,6 @@
-# Week 6: keyframe model on the NPU
+# Stage 6: keyframe model on the NPU
 
-Same pipeline as week 5 (YOLO11m-seg INT8 at 384x640 on keyframes, DIS ultrafast inside the
+Same pipeline as Stage 5 (YOLO11m-seg INT8 at 384x640 on keyframes, DIS ultrafast inside the
 mask's box in between), with the keyframe model on the XDNA 2 NPU and running in parallel
 with the warping on the CPU. Everything below was measured on the laptop (Ryzen AI 7 350,
 Windows 11, NPU driver 32.0.20102), one config at a time, on the same 36 DAVIS clips
@@ -9,7 +9,7 @@ Windows 11, NPU driver 32.0.20102), one config at a time, on the same 36 DAVIS c
 | Config (laptop) | IoU vs DAVIS | p10 IoU | ms/frame | CPU cores busy | peak memory |
 |---|---|---|---|---|---|
 | Small model (YOLO11n-seg, PyTorch) every frame | 0.756 | 0.605 | 35.9 | 7.9 | 1154 MB |
-| Week 5 best: m INT8 on CPU, N=3, serial | 0.766 | 0.626 | 29.8 | 3.1 | 816 MB |
+| Stage 5 best: m INT8 on CPU, N=3, serial | 0.766 | 0.626 | 29.8 | 3.1 | 816 MB |
 | m INT8 on CPU, N=3, async (no NPU) | 0.766 | 0.626 | 27.2 | 4.0* | 815 MB |
 | m FP32 on iGPU (DirectML), N=3, async | 0.766 | 0.629 | 24.5 | 2.1* | 1123 MB |
 | m INT8 on NPU, N=3, serial | 0.762 | 0.623 | 17.6 | 1.8* | 1201 MB |
@@ -30,8 +30,8 @@ Windows 11, NPU driver 32.0.20102), one config at a time, on the same 36 DAVIS c
   float blocks on the CPU), so the main loop waits ~29 ms per keyframe.
 - **The NPU is 1.7x faster than the CPU per call** (~38 vs 66 ms for m INT8 at 384x640) and
   2x faster than the iGPU (~69 ms, DirectML FP32).
-- **Week 5's CPU pipeline is faster on this laptop than in the cloud** (29.8 vs 51 ms), so the
-  week 5 config already beat the small model here (35.9 ms) before the NPU.
+- **Stage 5's CPU pipeline is faster on this laptop than in the cloud** (29.8 vs 51 ms), so the
+  Stage 5 config already beat the small model here (35.9 ms) before the NPU.
 - **Look-ahead vs live.** The async rows read the next keyframe ahead, so their masks are
   identical to the serial pipeline's, but each mask is ready about N frames + 40 ms late. That
   is fine for recorded video, not for a camera. Live results are in the next table.
@@ -101,7 +101,7 @@ So the bigger model buys robustness on hard frames more than better edges on eas
 
 ## Getting the NPU to agree with the CPU
 
-Plain INT8 (week 5's export) runs on the NPU at
+Plain INT8 (Stage 5's export) runs on the NPU at
 ~33 ms but scores 0.728 IoU on DAVIS every frame vs 0.785 for the same file on the CPU: it
 misses people entirely on some clips (shooting, paragliding, motocross-jump). Comparing each
 block's output on CPU vs NPU (`scripts/npu_layer_diff.py`) showed blocks 0-9 matching (corr

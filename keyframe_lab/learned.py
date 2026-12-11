@@ -1,4 +1,4 @@
-"""Week 4 strategies: chained warp with accumulated confidence, optional refiner, and a
+"""Stage 4 strategies: chained warp with accumulated confidence, optional refiner, and a
 learned keyframe trigger.
 
 Accumulated confidence: c_k = 1 at a keyframe, then c_t = warp(c_{t-1}) * fb(t), where fb is

@@ -1,4 +1,4 @@
-"""Week 7 efficiency sweep: every cheap-path idea (keyframe_lab/eff.py) on the 36 kept DAVIS
+"""Stage 7 efficiency sweep: every cheap-path idea (keyframe_lab/eff.py) on the 36 kept DAVIS
 person clips, keyframes from the cached NPU model (m INT8 288x512, the live config).
 
     # accuracy, all clips, parallel (cheap_ms is not trustworthy here)
@@ -166,7 +166,7 @@ def main():
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--out", default="runs/eff")
     a = p.parse_args()
-    seqs = a.seqs or sorted(pd.read_csv("docs/week2/sequences.csv").query("kept").seq)
+    seqs = a.seqs or sorted(pd.read_csv("docs/stage2/sequences.csv").query("kept").seq)
     if a.grid == "refine" and not a.seqs:
         from keyframe_lab.davis import split
 

@@ -55,7 +55,7 @@ def main():
     p.add_argument("--seqs", nargs="*")
     p.add_argument("--out", default="runs/ego")
     a = p.parse_args()
-    seqs = a.seqs or sorted(r["seq"] for r in csv.DictReader(open(ROOT / "docs/week2/sequences.csv")) if r["kept"] == "True")
+    seqs = a.seqs or sorted(r["seq"] for r in csv.DictReader(open(ROOT / "docs/stage2/sequences.csv")) if r["kept"] == "True")
     out = Path(a.out) / a.level
     out.mkdir(parents=True, exist_ok=True)
     if a.stats:

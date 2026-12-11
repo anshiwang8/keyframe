@@ -1,4 +1,4 @@
-# Week 1: pipeline and smoke test
+# Stage 1: pipeline and smoke test
 
 The first version ran on one video, OpenCV's `vtest.avi` (pedestrians, 768x576, 10 fps, 300
 frames), on a 4-core cloud CPU. The big model (YOLO11x-seg) on every frame served as the
@@ -13,7 +13,7 @@ reference, so accuracy here is agreement with the big model, not with hand label
 What carried over: run each model once per clip and cache masks with per-frame latency, then
 replay strategies from the caches through a call-counting oracle ([method](../method.md)).
 What didn't: 10 fps footage moves too much between frames for flow, and agreement with the
-big model isn't accuracy. Week 2 switched to DAVIS 2017 at 24 fps with hand labels.
+big model isn't accuracy. Stage 2 switched to DAVIS 2017 at 24 fps with hand labels.
 
 Files: [`summary.csv`](summary.csv) (every strategy and N), [`spot_check.jpg`](spot_check.jpg)
 (masks side by side). Commands: `scripts/cache_masks.py`, `run_baselines.py`,

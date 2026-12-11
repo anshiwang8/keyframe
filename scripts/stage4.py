@@ -1,9 +1,9 @@
-"""Week 4: train the refiner and the keyframe trigger on DAVIS train sequences, evaluate on
+"""Stage 4: train the refiner and the keyframe trigger on DAVIS train sequences, evaluate on
 DAVIS val sequences.
 
-    python scripts/week4.py data           # build training samples (runs/week4/train.npz)
-    python scripts/week4.py train          # refiner -> runs/refiner/refiner.pt, trigger -> runs/week4/trigger.npz
-    python scripts/week4.py eval --bench runs/bench.json   # -> runs/week4/summary.csv
+    python scripts/stage4.py data           # build training samples (runs/stage4/train.npz)
+    python scripts/stage4.py train          # refiner -> runs/refiner/refiner.pt, trigger -> runs/stage4/trigger.npz
+    python scripts/stage4.py eval --bench runs/bench.json   # -> runs/stage4/summary.csv
 
 Only sequences kept by run_davis.py are used. Train/val is DAVIS 2017's own split, so no
 clip is in both.
@@ -29,7 +29,7 @@ from keyframe_lab.strategies import FlowStore, HeavyEveryFrame, HoldLast, Oracle
 from keyframe_lab.video import load_frames
 
 HEAVY, TINY = "yolo11x-seg", "yolo11n-seg"
-OUT = Path("runs/week4")
+OUT = Path("runs/stage4")
 
 
 def kept(a, which):
@@ -98,7 +98,7 @@ def cmd_data(a):
     OUT.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(OUT / "train.npz", X=X, Y=Y, M=M, F=F)
     rows.to_csv(OUT / "train_rows.csv", index=False)
-    print("samples", X.shape, "-> runs/week4/train.npz")
+    print("samples", X.shape, "-> runs/stage4/train.npz")
 
 
 # ------------------------------------------------------------------ train

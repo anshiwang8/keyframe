@@ -1,4 +1,4 @@
-"""Week 4 failure breakdown: where does warping lose?
+"""Stage 4 failure breakdown: where does warping lose?
 
     python scripts/failures.py data/DAVIS --n 8
 
@@ -10,7 +10,7 @@ k = t - t mod N, using DAVIS hand labels and DIS flow:
   normal     everything else
 Then IoU vs DAVIS per bucket for each strategy at that N. Also scores the DAVIS `soccerball`
 clip with ball caches (runs/davis_ball/) as a small-fast-object case, if present.
-Writes runs/davis/failures.csv and docs/week4/failures.png.
+Writes runs/davis/failures.csv and docs/stage4/failures.png.
 """
 import argparse
 from multiprocessing import Pool
@@ -62,7 +62,7 @@ def main():
     p.add_argument("--ball-davis", default="data/DAVIS_ball")
     p.add_argument("--n", type=int, default=8)
     p.add_argument("--workers", type=int, default=4)
-    p.add_argument("--out-fig", default="docs/week4/failures.png")
+    p.add_argument("--out-fig", default="docs/stage4/failures.png")
     a = p.parse_args()
     seqs = pd.read_csv(Path(a.run_root) / "sequences.csv")
     seqs = sorted(seqs[seqs.kept].seq)

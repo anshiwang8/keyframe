@@ -4,13 +4,13 @@
 call-counting oracle as the evaluation, so each video shows exactly what was scored. No model
 runs here; only DIS flow is computed (seconds per clip).
 
-The README videos use the week 7 laptop setup (`--preset npu`, the default):
+The README videos use the Stage 7 laptop setup (`--preset npu`, the default):
 
 | Panel | Masks from | ms/frame shown | mJ/frame shown |
 |---|---|---|---|
 | YOLO11n every frame, CPU | `yolo11n-seg.npz` | 35.9 (laptop, plugged in) | 977 (live, battery) |
 | YOLO11m INT8 every frame, NPU, 288x512 | `yolo11m-seg_288x512_int8_npu@npu.npz` | 33 (live latency p50) | 309 |
-| YOLO11m INT8 every 3rd frame + DIS ultrafast in the mask's box + edge snap + refiner, NPU, 288x512 | same cache, replayed through `keyframe_lab.eff:EffChained` | 33 on keyframes, 4.3 between (3.7 CPU flow + snap, 0.6 NPU refiner) | 234 (live, battery) |
+| Keyframe: YOLO11m INT8 every 3rd frame + DIS ultrafast in the mask's box + edge snap + refiner, NPU, 288x512 | same cache, replayed through `keyframe_lab.eff:EffChained` | 33 on keyframes, 4.3 between (3.7 CPU flow + snap, 0.6 NPU refiner) | 234 (live, battery) |
 
 The ms come from `docs/eff/energy.json`, `docs/eff/offline.csv` and `docs/eff/refiner_npu.json`,
 the energy from `docs/eff/energy.json` (one battery session). The video replays the refiner's
@@ -68,7 +68,7 @@ Per-panel options: `cache=NAME` takes keyframes from `runs/davis/<seq>/NAME.npz`
 the big model, `key_ms=` bills each keyframe call at that cost, `cheap_ms=` bills each
 non-key frame at a flat measured cost (for strategies timed end to end, like
 `keyframe_lab.lean:LeanChained`), `mj=` adds energy per frame, and `short=` sets the legend
-name. `--preset cpu` gives the week 5 cloud panels (big model, small model, YOLO11m INT8 on
+name. `--preset cpu` gives the Stage 5 cloud panels (big model, small model, YOLO11m INT8 on
 the CPU every 3rd frame), billed from `docs/bench/bench.json`. Up to four panels get their
 own palette color.
 

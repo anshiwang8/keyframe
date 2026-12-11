@@ -17,7 +17,7 @@ which is fine for offline video and too much for live camera use (see `causal` b
 causal=True is the live-camera variant: no look-ahead. Keyframe t is submitted when it
 arrives, frames keep being warped from the old mask meanwhile, and when the result comes back
 (d frames later) it is carried forward to the current frame through the d frames' flows
-inside its own box, then the chain continues from it (week 3's catch-up, on the lean path).
+inside its own box, then the chain continues from it (Stage 3's catch-up, on the lean path).
 """
 from __future__ import annotations
 

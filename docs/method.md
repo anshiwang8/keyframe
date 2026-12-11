@@ -20,8 +20,8 @@
 where more than 25% of the big model's person pixels fall on people DAVIS didn't label, which
 are mostly crowds (breakdance, dance-twirl, india, judo, skate-park). Leaving those in would
 penalize every strategy for finding real people. 36 clips and 2,410 frames remain. The
-decision for each clip is in [`docs/week2/sequences.csv`](week2/sequences.csv), and the
-contact sheet [`docs/week2/davis_spot_check.jpg`](week2/davis_spot_check.jpg) shows DAVIS
+decision for each clip is in [`docs/stage2/sequences.csv`](stage2/sequences.csv), and the
+contact sheet [`docs/stage2/davis_spot_check.jpg`](stage2/davis_spot_check.jpg) shows DAVIS
 person labels in green and the big model's outline in red.
 
 ## Assumptions
@@ -35,7 +35,7 @@ person labels in green and the big model's outline in red.
 - **Flows are DIS on grayscale.** "medium" is full resolution; "fast @0.5x" runs at half
   resolution and upsamples the flow field.
 - **Latency sweep assumes N = d** (one big-model worker that is always busy).
-- **Week 1's smoke test** on vtest.avi (10 fps) is in [`docs/week1`](week1/README.md), now
+- **Stage 1's smoke test** on vtest.avi (10 fps) is in [`docs/stage1`](stage1/README.md), now
   superseded by DAVIS.
 
 [Back to the README](../README.md)

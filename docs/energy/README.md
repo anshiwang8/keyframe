@@ -1,4 +1,4 @@
-# Energy per frame on battery (week 6)
+# Energy per frame on battery (Stage 6)
 
 Measured with HWiNFO64 logging its sensors every ~108 ms, on battery, Balanced power plan,
 screen on, lid open. Same 36 clips. First a 2-minute idle baseline, then each config 3 times,
@@ -18,7 +18,7 @@ Idle baseline: package 15.3 W, whole system 23.3 W.
 | **NPU m INT8 288x512 every frame, live 30 fps** | 2 | 33.4 | 0.771 | **326 ± 15** | **215 ± 3** | 33.1 | 21.7 | 1.10 | 1.5 |
 | NPU m INT8 288x512, every 2nd frame + warp, live 30 fps | 3 | 33.1 | 0.761 | 249 ± 6 | 133 ± 18 | 30.8 | 19.3 | 0.74 | 1.3 |
 | **NPU m INT8 384x640, N=3, recorded (async look-ahead)** | 3 | 15.8 | 0.762 | **170 ± 16** | **122 ± 8** | 34.1 | 23.1 | 0.90 | 3.0 |
-| CPU keyframe (week 5 best): m INT8 384x640, N=3, recorded | 3 | 32.1 | 0.766 | 480 ± 10 | 389 ± 22 | 38.3 | 27.4 | 0.00 | 3.2 |
+| CPU keyframe (Stage 5 best): m INT8 384x640, N=3, recorded | 3 | 32.1 | 0.766 | 480 ± 10 | 389 ± 22 | 38.3 | 27.4 | 0.00 | 3.2 |
 
 CPU cores in this table use the count from before the 2026-12-11 fix, which also included
 work between clips and usually ran about 0.2 cores high, up to 0.8; plugged-in re-measurements are in

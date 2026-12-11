@@ -1,6 +1,6 @@
-"""Week 2 Pareto chart: IoU vs compute per frame, N = 1..16, both references.
+"""Stage 2 Pareto chart: IoU vs compute per frame, N = 1..16, both references.
 
-    python scripts/plot_week2.py runs/davis --out docs/week2/pareto.png
+    python scripts/plot_stage2.py runs/davis --out docs/stage2/pareto.png
 """
 import argparse
 from pathlib import Path
@@ -13,7 +13,7 @@ import pandas as pd
 
 p = argparse.ArgumentParser()
 p.add_argument("run_dir")
-p.add_argument("--out", default="docs/week2/pareto.png")
+p.add_argument("--out", default="docs/stage2/pareto.png")
 p.add_argument("--fps", type=float, default=24.0, help="video rate the compute is normalised to")
 a = p.parse_args()
 df = pd.read_csv(Path(a.run_dir) / "summary.csv")

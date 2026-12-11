@@ -1,6 +1,6 @@
-"""Week 4 charts + headline: learned trigger vs every-N at equal heavy calls.
+"""Stage 4 charts + headline: learned trigger vs every-N at equal heavy calls.
 
-    python scripts/plot_week4.py      # reads runs/week4/summary.csv
+    python scripts/plot_stage4.py      # reads runs/stage4/summary.csv
 """
 from pathlib import Path
 
@@ -11,8 +11,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-df = pd.read_csv("runs/week4/summary.csv")
-out = Path("docs/week4")
+df = pd.read_csv("runs/stage4/summary.csv")
+out = Path("docs/stage4")
 out.mkdir(parents=True, exist_ok=True)
 
 fams = {"hold_last": ("tab:red", "hold-last, every N"), "warp_chained": ("tab:green", "warp chained, every N"),
@@ -34,7 +34,7 @@ for ax, col, lab in ((axes[0], "mean_iou_davis", "mean IoU vs DAVIS labels"), (a
     ax.set_ylabel(lab)
     ax.grid(alpha=0.3, which="both")
 axes[0].legend(fontsize=7)
-fig.suptitle("Week 4 on 8 held-out DAVIS val clips: refiner and learned keyframe trigger")
+fig.suptitle("Stage 4 on 8 held-out DAVIS val clips: refiner and learned keyframe trigger")
 fig.tight_layout()
 fig.savefig(out / "trigger_refiner.png", dpi=150)
 

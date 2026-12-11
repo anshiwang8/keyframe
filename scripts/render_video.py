@@ -21,7 +21,7 @@ protocol (run(oracle) yields (mask, info)). Other key=values go to its construct
 
     python scripts/render_video.py --seq motocross-jump parkour bike-packing tennis \\
         --gif docs/video/keyframe.gif --gif-seqs motocross-jump parkour --gif-width 880 --gif-fps 8
-    python scripts/render_video.py --preset cpu --seq parkour      # week 5 cloud CPU panels
+    python scripts/render_video.py --preset cpu --seq parkour      # Stage 5 cloud CPU panels
     python scripts/render_video.py --seq tennis \\
         --panel "heavy" --panel "tiny" --panel "warp_chained n=8 flow=fast@0.5 label='new best config'"
     python scripts/render_video.py --davis data/DAVIS_ball --cache-root runs/davis_ball --seq soccerball --gt all
@@ -58,7 +58,7 @@ REGISTRY = {
     "late_hold_last": latency.LateHoldLast, "catchup_chained": latency.CatchUpChained,
     "catchup_straight": latency.CatchUpStraight,
 }
-# Week 7 laptop setup (README video). ms are measured live at 30 fps on the laptop: small model
+# Stage 7 laptop setup (README video). ms are measured live at 30 fps on the laptop: small model
 # 35.9 ms/frame (docs/npu/results.jsonl); NPU 288x512 keyframe 33 ms (median latency, every-frame
 # run in docs/eff/energy.json); in-between frame 3.7 ms of CPU for flow + snap
 # (docs/eff/offline.csv) + 0.6 ms for the INT8 refiner on the NPU (docs/eff/refiner_npu.json).
@@ -70,19 +70,19 @@ NPU_PANELS = [
     "short='NPU every frame' mj=309",
     "keyframe_lab.eff:EffChained n=3 snap=0.001 snap_r=8 snap_key=True refiner_path='models/refiner_lite_m288snap.pt' "
     "cache=yolo11m-seg_288x512_int8_npu@npu key_ms=33 cheap_ms=4.3 "
-    "label='YOLO11m on NPU every 3rd + flow + snap + refiner (live)' short='NPU every 3rd + snap' mj=234",
+    "label='Keyframe (YOLO11m every 3rd frame, NPU)' short='Keyframe' mj=234",
 ]
 NPU_NOTE = ("laptop (Ryzen AI 7 350), live 30 fps: ms = measured per frame; "
             "mJ = whole-laptop energy per frame on battery (docs/eff)")
 CPU_NOTE = "compute = calls x median ms per call on a 4-core CPU (docs/bench, docs/lean)"
-# Week 5 cloud CPU setup (the README video before week 6).
+# Stage 5 cloud CPU setup (the README video before Stage 6).
 CPU_PANELS = [
     "heavy label='Big model every frame (YOLO11x-seg)' short='Big model'",
     "tiny label='Small model every frame (YOLO11n-seg)' short='Small model'",
-    # week 5 best (docs/lean): YOLO11m-seg INT8 384x640 on every 3rd frame, DIS ultrafast in the
+    # Stage 5 best (docs/lean): YOLO11m-seg INT8 384x640 on every 3rd frame, DIS ultrafast in the
     # mask's grown box. key_ms / cheap_ms are its measured medians (docs/lean/summary.csv).
     "keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True cache=yolo11m-seg_384x640_int8@cpu "
-    "key_ms=144.8 cheap_ms=1.58 label='Keyframe: m INT8 every 3rd + ROI flow' short='Keyframe'",
+    "key_ms=144.8 cheap_ms=1.58 label='Stage 5: m INT8 every 3rd + ROI flow' short='Stage 5'",
 ]
 # Categorical slots 1-4 of the dark palette (validated: scripts in the dataviz guide), BGR
 # for OpenCV. Identity also shows in the legend text and panel titles, never color alone.
@@ -359,7 +359,7 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys, note):
     for xy, txt, font, fill in texts:
         d.text(xy, txt, font=font, fill=fill)
     foot = f"DAVIS 2017 '{seq}'  ·  frame {t + 1}/{T}  ·  {speed:g}x speed  ·  " \
-           f"{note}  ·  grey ticks = {tick_name} keyframes"
+           f"{note}  ·  grey ticks = keyframes ({tick_name})"
     d.text((44, H - 20), foot, font=fonts.small, fill=TEXT2)
     return np.asarray(im)[..., ::-1].copy()
 
@@ -388,7 +388,7 @@ def main():
     ap.add_argument("--gt", default="person", choices=["person", "all"],
                     help="person: DAVIS objects the big model calls people (as in the eval); all: every object")
     ap.add_argument("--preset", default="npu", choices=["npu", "cpu"],
-                    help="default panels, bench and footer: npu = week 6 laptop (README), cpu = week 5 cloud CPU")
+                    help="default panels, bench and footer: npu = Stage 6 laptop (README), cpu = Stage 5 cloud CPU")
     ap.add_argument("--panel", action="append", help="strategy spec, repeatable (replaces the preset's panels)")
     ap.add_argument("--bench", help="per-call ms (default: docs/video/bench_laptop.json or docs/bench/bench.json)")
     ap.add_argument("--note", help="footer text saying where the ms (and mJ) come from")

@@ -1,4 +1,4 @@
-# Week 3: late results, and the live demo
+# Stage 3: late results, and the live demo
 
 Live, a big-model call on frame k comes back at frame k + d. At 476 ms, that's d = 12 frames
 at 24 fps and d = 15 at 30 fps. Three ways to use a late result, scored only on frames
@@ -29,7 +29,7 @@ warping. Past d ≈ 15, the long chain of warps drifts more than a single straig
 (1) the big model alone, showing each result when it lands, (2) the small model every frame,
 (3) big model + DIS catch-up. All three share one big-model thread.
 
-Still frame from the live demo: [`docs/week3/demo_frame.jpg`](demo_frame.jpg). The
+Still frame from the live demo: [`docs/stage3/demo_frame.jpg`](demo_frame.jpg). The
 [README video](../../README.md) shows the same idea offline, without live latency.
 
 ```bash

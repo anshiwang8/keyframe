@@ -1,4 +1,4 @@
-# Week 7: making keyframing cheaper, for drones
+# Stage 7: making keyframing cheaper, for drones
 
 Goal: test every idea for making the keyframe pipeline (YOLO11m-seg INT8 288x512 on the NPU on
 keyframes, DIS warp in between) more efficient, pick the best, and say what to deploy on a
@@ -18,7 +18,9 @@ a few pixels off; snapping fixes that, and it stops the chained warp from smeari
 INT8, 0.6 ms per call on the NPU. It adds +0.004 IoU at N=2 and +0.016 at N=8 on top of the
 snap (held-out val clips).
 
-**Recommended for a drone: keyframe every 3rd frame + snap + NPU refiner, with gyro pre-warp.**
+**Recommended: Keyframe.** This config (YOLO11m-seg on the NPU on every 3rd frame, DIS warp in
+between, edge snap, NPU refiner) is the pipeline the main README calls Keyframe. On a drone, add
+the gyro pre-warp.
 Live at 30 fps it scores 0.791 IoU against 0.771 for the NPU on every frame (the old live
 best), with a third of the big-model calls and 1.18 CPU cores instead of 1.44. On battery it
 uses 234 mJ per frame (whole system, above idle) against 309 for NPU every frame and 977 for
@@ -29,20 +31,20 @@ shake the gyro pre-warp adds +0.011 at N=3 and +0.030 at N=8.
 ### Ranked: live runs, frames paced at 30 fps, all 36 clips
 
 Measured one at a time on the plugged-in laptop (`docs/eff/live.jsonl`). This session the NPU
-was slower than in week 6 (NPU every frame: 36.5 ms/frame here vs 28-31 ms then), so compare
+was slower than in Stage 6 (NPU every frame: 36.5 ms/frame here vs 28-31 ms then), so compare
 rows within this table.
 
 | Rank | Config | IoU | p10 IoU | Big-model calls | ms/frame | Median latency | CPU cores | Peak memory |
 |---|---|---|---|---|---|---|---|---|
-| 1 | **N=3 + snap + NPU refiner** | **0.791**\* | 0.655 | 1/3 | 34.8 | 31 ms | **1.18** | 1181 MB |
+| 1 | **Keyframe** (N=3 + snap + NPU refiner) | **0.791**\* | 0.655 | 1/3 | 34.8 | 31 ms | **1.18** | 1181 MB |
 | 2 | N=4 + snap + NPU refiner | 0.785\* | 0.645 | 1/4 | 35.2 | 22 ms | 1.13 | 1178 MB |
 | 3 | N=2 + snap + NPU refiner | 0.795\* | 0.664 | 1/2 | 36.4 | 42 ms | 1.25 | 1177 MB |
 | 4 | N=2 + snap | 0.780 | 0.648 | 1/2 | 34.5 | 33 ms | 1.22 | 1163 MB |
 | 5 | N=3 + snap | 0.768 | 0.626 | 1/3 | 35.2 | 25 ms | 1.03 | 1165 MB |
 | 6 | NPU every frame + snap | 0.791 | 0.656 | 1 | 39.3 (falls behind) | 138 ms | 1.44 | 1156 MB |
 | 7 | N=3 + snap + refiner on the CPU | 0.791\* | 0.655 | 1/3 | 36.5 | 42 ms | 1.26 | 1165 MB |
-| ref | NPU every frame (week 6 live best) | 0.771 | 0.641 | 1 | 36.5 (falls behind) | 105 ms | 1.44 | 1156 MB |
-| ref | NPU every 2nd frame + warp (week 6) | 0.761 | 0.635 | 1/2 | 33.4 | 32 ms | 1.16 | 1163 MB |
+| ref | NPU every frame (Stage 6 live best) | 0.771 | 0.641 | 1 | 36.5 (falls behind) | 105 ms | 1.44 | 1156 MB |
+| ref | NPU every 2nd frame + warp (Stage 6) | 0.761 | 0.635 | 1/2 | 33.4 | 32 ms | 1.16 | 1163 MB |
 | ref | Small model every frame, CPU | 0.756 | 0.605 | 0 | 44.4 (falls behind) | 370 ms | 7.89 | 1154 MB |
 
 \* The refiner was trained on the 28 DAVIS train clips among these 36, so its all-clip IoU is
@@ -73,7 +75,7 @@ core, serial, idle laptop, 6 clips.
 | DIS on the iGPU (OpenCL) | 0.759 | | | ~55 (kernel build fails, falls back) | broken on this driver |
 
 Adaptive keyframe spacing does not beat fixed N at the same number of big-model calls (same
-result as week 5), with any trigger (`docs/eff/main_sweep.csv`):
+result as Stage 5), with any trigger (`docs/eff/main_sweep.csv`):
 
 | Trigger (max gap 8) | Big-model calls | IoU | Fixed N at the same calls |
 |---|---|---|---|
@@ -151,13 +153,13 @@ discharge rate, the number that matters on a drone; CPU package and NPU are HWiN
 
 | Config | IoU | Whole system mJ/frame | CPU package mJ/frame | NPU mJ/frame | CPU cores | Median latency |
 |---|---|---|---|---|---|---|
-| **N=3 + snap + NPU refiner** | **0.791** | **234** (226 / 242) | 145 | 22 | 1.11 | 27 ms |
+| **Keyframe** (N=3 + snap + NPU refiner) | **0.791** | **234** (226 / 242) | 145 | 22 | 1.11 | 27 ms |
 | NPU every frame | 0.771 | 309 (301 / 317) | 194 | 36 | 1.34 | 33 ms |
 | NPU every frame + snap | 0.791 | 344 (327 / 361) | 225 | 38 | 1.37 | 55 ms |
 | Small every frame, CPU | 0.756 | 977 (1007 / 947) | 750 | 0 | 7.74 | 1055 ms (falls behind) |
 | Small every frame + snap, CPU | 0.774 | 1111 (1114 / 1107) | 796 | 0 | 7.74 | 1361 ms (falls behind) |
 
-The recommended config uses **24% less whole-system energy per frame than NPU every frame**
+Keyframe uses **24% less whole-system energy per frame than NPU every frame**
 while scoring +0.020 IoU, and 32% less than NPU every frame + snap at the same IoU. It uses 4.2x
 less than the small model, which also scores lower (0.756, or 0.774 with the same snap) and
 can't keep up at 30 fps. The two rounds of each config agree within 10%.
