@@ -21,6 +21,7 @@ time. ms/frame is wall clock over all frames, single stream, models already load
 Energy per second of video = (mean power during the run - idle power) x (wall seconds spent
 per second of 30 fps video). Idle power is measured for --idle seconds before the runs.
 """
+
 import argparse
 import json
 import os
@@ -72,8 +73,12 @@ def micro(a):
 
     torch.set_num_threads(a.threads)
     frames = load_clip(a.clip, a.long_side)
-    out = {"machine": f"{platform.processor() or platform.machine()} / {platform.system()}", "threads": a.threads,
-           "frame_hw": list(frames.shape[1:3]), "clip": a.clip}
+    out = {
+        "machine": f"{platform.processor() or platform.machine()} / {platform.system()}",
+        "threads": a.threads,
+        "frame_hw": list(frames.shape[1:3]),
+        "clip": a.clip,
+    }
     for key, w in (("heavy_ms", a.heavy), ("tiny_ms", a.tiny)):
         m = YoloPersonSegmenter(w)
         m.warmup(frames[0])
@@ -158,9 +163,18 @@ def worker(a):
                 buf_peak = max(buf_peak, eng.buffer_bytes)
                 time.sleep(max(0.0, 1 / VIDEO_FPS - (time.perf_counter() - t1)))
     wall = time.perf_counter() - t0
-    res = {**spec, "frames": count, "wall_s": wall, "ms_per_frame": wall * 1e3 / count,
-           "p50_step_ms": float(np.median(lat)), "p95_ms": float(np.percentile(lat, 95)), "peak_rss_mb": peak_rss_mb(), "rss_after_load_mb": rss_before,
-           "start": t0, "end": t0 + wall}
+    res = {
+        **spec,
+        "frames": count,
+        "wall_s": wall,
+        "ms_per_frame": wall * 1e3 / count,
+        "p50_step_ms": float(np.median(lat)),
+        "p95_ms": float(np.percentile(lat, 95)),
+        "peak_rss_mb": peak_rss_mb(),
+        "rss_after_load_mb": rss_before,
+        "start": t0,
+        "end": t0 + wall,
+    }
     if mode == "async_catchup":
         # wall time here is paced to 30 fps, so report the cheap path's own per-frame time;
         # the big model runs concurrently in its thread on the same cores
@@ -173,7 +187,7 @@ def worker(a):
 
 def lean_worker(a, spec, frames):
     """{"mode": "lean", "heavy": "weights/yolo11x-seg.pt", "imgsz": 640, "n": 8,
-        "flow": "ultrafast@1+roi", "refiner": "models/refiner_lite.pt", "reset_tau": 12, "device": "cpu|dml"}"""
+    "flow": "ultrafast@1+roi", "refiner": "models/refiner_lite.pt", "reset_tau": 12, "device": "cpu|dml"}"""
     from keyframe_lab.lean import LeanPipeline
 
     path = spec.get("heavy", a.heavy)
@@ -187,7 +201,9 @@ def lean_worker(a, spec, frames):
         from keyframe_lab.models import YoloPersonSegmenter
 
         torch.set_num_threads(a.threads)
-        heavy = YoloPersonSegmenter(path, imgsz=spec.get("imgsz", 640), device=spec.get("device", "cpu"))
+        heavy = YoloPersonSegmenter(
+            path, imgsz=spec.get("imgsz", 640), device=spec.get("device", "cpu")
+        )
     heavy.warmup(frames[0])
     fs = spec.get("flow", "ultrafast@1+roi")
     roi = fs.endswith("+roi")
@@ -197,7 +213,9 @@ def lean_worker(a, spec, frames):
         from keyframe_lab.refiner_lite import RefinerLite
 
         refiner = RefinerLite.load(spec["refiner"], onnx=spec.get("refiner_onnx", True))
-    pipe = LeanPipeline(heavy, spec.get("n", 8), preset, float(scale or 1), roi, refiner, spec.get("reset_tau"))
+    pipe = LeanPipeline(
+        heavy, spec.get("n", 8), preset, float(scale or 1), roi, refiner, spec.get("reset_tau")
+    )
     for f in frames[:3]:
         pipe.step(f)
     rss_before = peak_rss_mb()
@@ -207,10 +225,23 @@ def lean_worker(a, spec, frames):
             lat.append(pipe.step(f)[1]["ms"])
             count += 1
     wall = time.perf_counter() - t0
-    print(json.dumps({**spec, "frames": count, "wall_s": wall, "ms_per_frame": wall * 1e3 / count,
-                      "p50_step_ms": float(np.median(lat)), "p95_ms": float(np.percentile(lat, 95)),
-                      "max_ms": float(np.max(lat)), "peak_rss_mb": peak_rss_mb(), "rss_after_load_mb": rss_before,
-                      "start": t0, "end": t0 + wall}))
+    print(
+        json.dumps(
+            {
+                **spec,
+                "frames": count,
+                "wall_s": wall,
+                "ms_per_frame": wall * 1e3 / count,
+                "p50_step_ms": float(np.median(lat)),
+                "p95_ms": float(np.percentile(lat, 95)),
+                "max_ms": float(np.max(lat)),
+                "peak_rss_mb": peak_rss_mb(),
+                "rss_after_load_mb": rss_before,
+                "start": t0,
+                "end": t0 + wall,
+            }
+        )
+    )
 
 
 # ---------------------------------------------------------------- power sources
@@ -234,9 +265,13 @@ class PowerSampler:
             threading.Thread(target=self._wmi_loop, daemon=True).start()
 
     def _wmi_loop(self):
-        cmd = ["powershell", "-NoProfile", "-Command",
-               "while($true){$b=Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus;"
-               "Write-Output ([string]$b.DischargeRate); Start-Sleep -Milliseconds 1000}"]
+        cmd = [
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            "while($true){$b=Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus;"
+            "Write-Output ([string]$b.DischargeRate); Start-Sleep -Milliseconds 1000}",
+        ]
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
         for line in p.stdout:
             if self._stop:
@@ -253,7 +288,9 @@ class PowerSampler:
             time.sleep(2)  # let HWiNFO flush the last rows
             for name, samples in read_hwinfo(self.arg).items():
                 self.channels[name] = samples
-            head = next((c for c in self.channels if "CPU Package Power" in c), next(iter(self.channels)))
+            head = next(
+                (c for c in self.channels if "CPU Package Power" in c), next(iter(self.channels))
+            )
             self.samples = self.channels[head]
             self.head = head
         else:
@@ -322,7 +359,11 @@ def e2e(a):
         return run_specs(a, specs)
     specs = [{"mode": "heavy"}, {"mode": "tiny"}]
     for n in a.ns:
-        specs += [{"mode": "hold", "n": n}, {"mode": "chained", "n": n}, {"mode": "straight", "n": n}]
+        specs += [
+            {"mode": "hold", "n": n},
+            {"mode": "chained", "n": n},
+            {"mode": "straight", "n": n},
+        ]
         if a.refiner and Path(a.refiner).exists():
             specs.append({"mode": "chained_refined", "n": n})
     specs.append({"mode": "chained", "n": 8, "flow": "fast@0.5"})
@@ -342,13 +383,35 @@ def run_specs(a, specs):
         idle = (t0, time.time())
     results = []
     for spec in specs:
-        cmd = [sys.executable, __file__, "worker", a.clip, "--spec", json.dumps(spec), "--seconds", str(a.seconds),
-               "--threads", str(a.threads), "--heavy", a.heavy, "--tiny", a.tiny, "--flows", *a.flows]
+        cmd = [
+            sys.executable,
+            __file__,
+            "worker",
+            a.clip,
+            "--spec",
+            json.dumps(spec),
+            "--seconds",
+            str(a.seconds),
+            "--threads",
+            str(a.threads),
+            "--heavy",
+            a.heavy,
+            "--tiny",
+            a.tiny,
+            "--flows",
+            *a.flows,
+        ]
         if a.refiner:
             cmd += ["--refiner", a.refiner]
         if a.long_side:
             cmd += ["--long-side", str(a.long_side)]
-        out = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT)})
+        out = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
+        )
         if out.returncode:
             print(out.stderr[-2000:])
             raise SystemExit(f"worker failed for {spec}")
@@ -364,12 +427,18 @@ def run_specs(a, specs):
             r["power_w"], r["idle_w"] = p, p_idle
             # wall seconds spent per second of video, times power above idle
             r["joules_per_video_s"] = (p - p_idle) * (r["ms_per_frame"] * VIDEO_FPS / 1000)
-    heavy_ms = next((r["ms_per_frame"] for r in results if r["mode"] == "heavy"), results[0]["ms_per_frame"])
+    heavy_ms = next(
+        (r["ms_per_frame"] for r in results if r["mode"] == "heavy"), results[0]["ms_per_frame"]
+    )
     for r in results:
         r["speedup_vs_heavy"] = heavy_ms / r["ms_per_frame"]
         r["fits_30fps"] = r["ms_per_frame"] <= 1000 / VIDEO_FPS
-    meta = {"machine": f"{platform.processor() or platform.machine()} / {platform.system()}", "threads": a.threads,
-            "clip": a.clip, "power": a.power}
+    meta = {
+        "machine": f"{platform.processor() or platform.machine()} / {platform.system()}",
+        "threads": a.threads,
+        "clip": a.clip,
+        "power": a.power,
+    }
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps({"meta": meta, "results": results}, indent=2))
     print("wrote", a.out)
@@ -392,7 +461,9 @@ def run_davis_specs(a, specs):
 
     Per run: energy per frame above idle = (P - P_idle) x time in the clips / frames, and the
     same for every power channel the log has."""
-    if sys.platform == "win32":  # keep the laptop out of Modern Standby while unattended (lid must stay open)
+    if (
+        sys.platform == "win32"
+    ):  # keep the laptop out of Modern Standby while unattended (lid must stay open)
         import ctypes
 
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001 | 0x00000002)
@@ -401,14 +472,21 @@ def run_davis_specs(a, specs):
     if a.from_runs:  # recompute energy from a finished run log against the power log
         lines = [json.loads(x) for x in Path(a.from_runs).read_text().splitlines() if x.strip()]
         results = [r for r in lines if "windows" in r]
-        idle = [tuple(a.idle_window)] if a.idle_window else [tuple(r["idle_window"]) for r in lines if "idle_window" in r]
+        idle = (
+            [tuple(a.idle_window)]
+            if a.idle_window
+            else [tuple(r["idle_window"]) for r in lines if "idle_window" in r]
+        )
         return write_energy(a, results, power, idle)
     log.parent.mkdir(parents=True, exist_ok=True)
     idle = None
     if power:
         pct, plugged = battery()
-        print(f"battery {pct}% {'plugged in' if plugged else 'on battery'}; idle baseline {a.idle:.0f} s, "
-              "leave the machine alone", flush=True)
+        print(
+            f"battery {pct}% {'plugged in' if plugged else 'on battery'}; idle baseline {a.idle:.0f} s, "
+            "leave the machine alone",
+            flush=True,
+        )
         t0 = time.time()
         time.sleep(a.idle)
         idle = [(t0, time.time())]
@@ -416,25 +494,47 @@ def run_davis_specs(a, specs):
             f.write(json.dumps({"idle_window": idle[0]}) + "\n")
     results = []
     for rnd in range(a.repeats):
-        order = specs[rnd % len(specs):] + specs[:rnd % len(specs)]
+        order = specs[rnd % len(specs) :] + specs[: rnd % len(specs)]
         for spec in order:
             pct, plugged = battery()
             if pct is not None and not plugged and pct < a.min_battery:
-                print(f"battery at {pct}%, below --min-battery {a.min_battery}; stopping", flush=True)
+                print(
+                    f"battery at {pct}%, below --min-battery {a.min_battery}; stopping", flush=True
+                )
                 break
             spec = dict(spec)
             py = spec.pop("python", None) or sys.executable
             py = py if Path(py).is_absolute() else str(ROOT / py)
             if not Path(py).exists():
-                raise SystemExit(f"interpreter {py} for {spec.get('label', spec)} not found: create that venv "
-                                 "(docs/reproduce.md for .venv, docs/laptop.md for .venv-npu) or edit \"python\" in the specs")
+                raise SystemExit(
+                    f"interpreter {py} for {spec.get('label', spec)} not found: create that venv "
+                    '(docs/reproduce.md for .venv, docs/laptop.md for .venv-npu) or edit "python" in the specs'
+                )
             tmp = log.with_name(log.stem + ".tmp.jsonl")
             tmp.unlink(missing_ok=True)
-            cmd = [py, str(ROOT / "scripts/run_npu_async.py"), a.clip, "--spec", json.dumps(spec), "--windows",
-                   "--threads", str(a.threads), "--out", str(tmp)]
-            print(f"round {rnd + 1}/{a.repeats}: {spec.get('label', spec)} (battery {pct}%)", flush=True)
-            out = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT,
-                                 env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONUNBUFFERED": "1"})
+            cmd = [
+                py,
+                str(ROOT / "scripts/run_npu_async.py"),
+                a.clip,
+                "--spec",
+                json.dumps(spec),
+                "--windows",
+                "--threads",
+                str(a.threads),
+                "--out",
+                str(tmp),
+            ]
+            print(
+                f"round {rnd + 1}/{a.repeats}: {spec.get('label', spec)} (battery {pct}%)",
+                flush=True,
+            )
+            out = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                cwd=ROOT,
+                env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONUNBUFFERED": "1"},
+            )
             if out.returncode:
                 print(out.stderr[-3000:])
                 raise SystemExit(f"run failed for {spec}")
@@ -461,16 +561,34 @@ def write_energy(a, results, power, idle):
             ch = {}
             for c, s in power.channels.items():
                 p, n = power.mean_over(r["windows"], s)
-                ch[c] = {"w": p, "idle_w": idle_w[c], "mj_per_frame": (p - idle_w[c]) * secs / r["frames"] * 1e3,
-                         "samples": n}
+                ch[c] = {
+                    "w": p,
+                    "idle_w": idle_w[c],
+                    "mj_per_frame": (p - idle_w[c]) * secs / r["frames"] * 1e3,
+                    "samples": n,
+                }
             h = ch[power.head]
-            r |= {"power_channel": power.head, "power_w": h["w"], "idle_w": h["idle_w"],
-                  "mj_per_frame": h["mj_per_frame"], "mj_per_frame_gross": h["w"] * secs / r["frames"] * 1e3,
-                  "samples": h["samples"], "secs_in_clips": secs, "channels": ch,
-                  # a gap means HWiNFO stopped sampling (e.g. the laptop went to sleep): discard the run
-                  "max_sample_gap_s": max_gap(power.samples, r["windows"])}
-    meta = {"machine": f"{platform.processor() or platform.machine()} / {platform.system()}", "threads": a.threads,
-            "davis": a.clip, "power": a.power, "idle_s": a.idle, "repeats": a.repeats, "cooldown_s": a.cooldown}
+            r |= {
+                "power_channel": power.head,
+                "power_w": h["w"],
+                "idle_w": h["idle_w"],
+                "mj_per_frame": h["mj_per_frame"],
+                "mj_per_frame_gross": h["w"] * secs / r["frames"] * 1e3,
+                "samples": h["samples"],
+                "secs_in_clips": secs,
+                "channels": ch,
+                # a gap means HWiNFO stopped sampling (e.g. the laptop went to sleep): discard the run
+                "max_sample_gap_s": max_gap(power.samples, r["windows"]),
+            }
+    meta = {
+        "machine": f"{platform.processor() or platform.machine()} / {platform.system()}",
+        "threads": a.threads,
+        "davis": a.clip,
+        "power": a.power,
+        "idle_s": a.idle,
+        "repeats": a.repeats,
+        "cooldown_s": a.cooldown,
+    }
     if power:
         meta["idle_w"], meta["idle_window"] = idle_w, idle
     Path(a.out).write_text(json.dumps({"meta": meta, "results": results}, indent=2))
@@ -483,7 +601,9 @@ def main():
     p.add_argument("clip", help="video file or image folder")
     p.add_argument("--heavy", default="weights/yolo11x-seg.pt")
     p.add_argument("--tiny", default="weights/yolo11n-seg.pt")
-    p.add_argument("--refiner", default="models/refiner.pt", help="trained weights are committed here")
+    p.add_argument(
+        "--refiner", default="models/refiner.pt", help="trained weights are committed here"
+    )
     p.add_argument("--flows", nargs="+", default=["medium", "fast@0.5"])
     p.add_argument("--threads", type=int, default=4)
     p.add_argument("--long-side", type=int, default=None)
@@ -495,13 +615,24 @@ def main():
     p.add_argument("--spec")
     p.add_argument("--specs", help="JSON file with a list of specs for e2e")
     p.add_argument("--out", default=None)
-    p.add_argument("--davis", action="store_true",
-                   help="e2e: clip is a DAVIS root; run each --specs entry over the 36 kept clips via run_npu_async.py")
+    p.add_argument(
+        "--davis",
+        action="store_true",
+        help="e2e: clip is a DAVIS root; run each --specs entry over the 36 kept clips via run_npu_async.py",
+    )
     p.add_argument("--repeats", type=int, default=1, help="e2e --davis: rounds over all specs")
-    p.add_argument("--cooldown", type=float, default=20, help="e2e --davis: seconds of rest between runs")
-    p.add_argument("--from-runs", help="e2e --davis: recompute energy for a finished .runs.jsonl, no new runs")
-    p.add_argument("--idle-window", type=float, nargs=2, help="with --from-runs: idle [t0 t1] in epoch seconds")
-    p.add_argument("--min-battery", type=float, default=25, help="e2e --davis: stop below this %% on battery")
+    p.add_argument(
+        "--cooldown", type=float, default=20, help="e2e --davis: seconds of rest between runs"
+    )
+    p.add_argument(
+        "--from-runs", help="e2e --davis: recompute energy for a finished .runs.jsonl, no new runs"
+    )
+    p.add_argument(
+        "--idle-window", type=float, nargs=2, help="with --from-runs: idle [t0 t1] in epoch seconds"
+    )
+    p.add_argument(
+        "--min-battery", type=float, default=25, help="e2e --davis: stop below this %% on battery"
+    )
     a = p.parse_args()
     if a.out is None:
         a.out = "runs/bench.json" if a.cmd == "micro" else "runs/bench_e2e.json"

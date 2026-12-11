@@ -1,4 +1,5 @@
 """Evaluate a strategy against pseudo ground truth, with a cost model."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -27,12 +28,23 @@ class CostModel:
     refine_ms: float = 0.0
 
     def total_ms(self, counts) -> float:
-        return (counts.heavy * self.heavy_ms + counts.tiny * self.tiny_ms + counts.flow * self.flow_ms
-                + counts.warp * self.warp_ms + counts.refine * self.refine_ms)
+        return (
+            counts.heavy * self.heavy_ms
+            + counts.tiny * self.tiny_ms
+            + counts.flow * self.flow_ms
+            + counts.warp * self.warp_ms
+            + counts.refine * self.refine_ms
+        )
 
 
-def evaluate(strategy: Strategy, oracle: Oracle, gt: np.ndarray, cost: CostModel, fps: float,
-             extra_gt: dict[str, np.ndarray] | None = None):
+def evaluate(
+    strategy: Strategy,
+    oracle: Oracle,
+    gt: np.ndarray,
+    cost: CostModel,
+    fps: float,
+    extra_gt: dict[str, np.ndarray] | None = None,
+):
     """Score one strategy. `gt` is the primary reference (heavy pseudo-GT); each entry of
     `extra_gt` (e.g. {"davis": hand labels}) adds iou_<name> columns from the same run."""
     extra_gt = extra_gt or {}

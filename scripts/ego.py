@@ -9,12 +9,12 @@
 
 Masks go to runs/ego/<level>/<seq>_<tag>.npz (bit-packed). Frames are re-rendered on load.
 """
+
 import argparse
+import csv
 import sys
 import time
 from pathlib import Path
-
-import csv
 
 import numpy as np
 
@@ -35,7 +35,9 @@ def load(davis_root, seq, level, run_root="runs/davis"):
 
 
 def save_masks(path, masks):
-    np.savez_compressed(path, bits=np.packbits(np.asarray(masks, bool), axis=-1), shape=np.array(masks.shape))
+    np.savez_compressed(
+        path, bits=np.packbits(np.asarray(masks, bool), axis=-1), shape=np.array(masks.shape)
+    )
 
 
 def load_masks(path):
@@ -55,7 +57,11 @@ def main():
     p.add_argument("--seqs", nargs="*")
     p.add_argument("--out", default="runs/ego")
     a = p.parse_args()
-    seqs = a.seqs or sorted(r["seq"] for r in csv.DictReader(open(ROOT / "docs/stage2/sequences.csv")) if r["kept"] == "True")
+    seqs = a.seqs or sorted(
+        r["seq"]
+        for r in csv.DictReader(open(ROOT / "docs/stage2/sequences.csv"))
+        if r["kept"] == "True"
+    )
     out = Path(a.out) / a.level
     out.mkdir(parents=True, exist_ok=True)
     if a.stats:
@@ -69,7 +75,9 @@ def main():
                 q = H @ pts
                 q = q[:2] / q[2]
                 mot.append(np.hypot(*(q - pts[:2])).mean())
-        print(f"{a.level}: camera motion px/frame mean {np.mean(mot):.1f} p90 {np.percentile(mot, 90):.1f} max {np.max(mot):.1f}")
+        print(
+            f"{a.level}: camera motion px/frame mean {np.mean(mot):.1f} p90 {np.percentile(mot, 90):.1f} max {np.max(mot):.1f}"
+        )
         return
     if a.model.endswith(".onnx"):
         from keyframe_lab.ort_seg import OrtSegmenter

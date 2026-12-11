@@ -1,4 +1,5 @@
 """Frame sources: a video file or a webcam, with optional resize and frame cap."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -100,7 +101,9 @@ def read_frames(
         cap.release()
 
 
-def load_frames(path: str, max_frames: int | None = None, long_side: int | None = None) -> np.ndarray:
+def load_frames(
+    path: str, max_frames: int | None = None, long_side: int | None = None
+) -> np.ndarray:
     """Load a whole clip into memory as (T, H, W, 3) uint8.
 
     Fine for evaluation clips (~1000 frames at 640px is ~900 MB... so keep clips short or

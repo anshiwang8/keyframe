@@ -12,6 +12,7 @@ Writes runs/eff/<grid>[_timing]/rows.csv: one row per (clip, variant) with sums,
 pool frame-weighted over clips (same scoring as run_npu_async.py: IoU vs DAVIS person pixels,
 frames with an empty person GT skipped).
 """
+
 import argparse
 import sys
 from multiprocessing import Pool
@@ -51,8 +52,16 @@ def plan(grid):
     if grid in ("main", "timing"):
         out += [E(n) for n in (2, 3, 4, 6, 8, 12)]
         for n in (2, 4, 8):  # A. flow quality
-            out += [E(n, vr=5), E(n, "fast"), E(n, "medium"), E(n, fb=True), E(n, snap=1e-3), E(n, snap=1e-2),
-                    E(n, fb=True, snap=1e-3), E(n, "medium", fb=True, snap=1e-3)]
+            out += [
+                E(n, vr=5),
+                E(n, "fast"),
+                E(n, "medium"),
+                E(n, fb=True),
+                E(n, snap=1e-3),
+                E(n, snap=1e-2),
+                E(n, fb=True, snap=1e-3),
+                E(n, "medium", fb=True, snap=1e-3),
+            ]
         for n in (2, 4, 8):  # B. cheaper in-between frames
             out += [E(n, gate=g) for g in (1.0, 2.0, 3.0, 5.0)]
             out += [E(n, scale=0.5), E(n, scale=0.25)]
@@ -66,8 +75,15 @@ def plan(grid):
     elif grid == "combo":  # guided-filter snap variants, stacked with the other levers
         out += [E(1, snap=1e-3, snap_key=True)]
         for n in (2, 3, 4, 6, 8):
-            out += [E(n), E(n, snap=1e-3), E(n, snap=1e-3, snap_r=2), E(n, snap=1e-3, snap_r=8),
-                    E(n, snap=1e-3, snap_key=True), E(n, "medium", snap=1e-3), E(n, snap=1e-3, gate=2.0)]
+            out += [
+                E(n),
+                E(n, snap=1e-3),
+                E(n, snap=1e-3, snap_r=2),
+                E(n, snap=1e-3, snap_r=8),
+                E(n, snap=1e-3, snap_key=True),
+                E(n, "medium", snap=1e-3),
+                E(n, snap=1e-3, gate=2.0),
+            ]
     elif grid == "snap2":  # edge snap radius / strength, keyframes snapped too
         out.append(TinySnap())
         for n in (1, 2, 3, 4, 6, 8):
@@ -85,10 +101,17 @@ def plan(grid):
         sk = dict(snap=1e-3, snap_r=8, snap_key=True)
         out = [HeavyEveryFrame(), TinyEveryFrame(), E(1, **sk)]
         for n in (2, 3, 4, 8):
-            out += [E(n), E(n, **sk), E(n, refiner=old, refiner_tag="week5"), E(n, refiner=new, refiner_tag="m288davis"),
-                    E(n, refiner=new, refiner_tag="m288davis", **sk),
-                    E(n, refiner=nsnap, refiner_tag="m288snap", **sk)]
-    elif grid == "final":  # the variants that go in the ranked table; run with --timing for cheap-path ms
+            out += [
+                E(n),
+                E(n, **sk),
+                E(n, refiner=old, refiner_tag="week5"),
+                E(n, refiner=new, refiner_tag="m288davis"),
+                E(n, refiner=new, refiner_tag="m288davis", **sk),
+                E(n, refiner=nsnap, refiner_tag="m288snap", **sk),
+            ]
+    elif (
+        grid == "final"
+    ):  # the variants that go in the ranked table; run with --timing for cheap-path ms
         from keyframe_lab.refiner_lite import RefinerLite
 
         sk = dict(snap=1e-3, snap_r=8, snap_key=True)
@@ -96,17 +119,45 @@ def plan(grid):
         rsn = RefinerLite.load("models/refiner_lite_m288snap.pt", onnx=True)
         out = [HeavyEveryFrame(), TinyEveryFrame(), TinySnap(), E(1, **sk)]
         for n in (2, 3, 4, 6, 8):
-            out += [E(n), E(n, **sk), E(n, "medium"), E(n, fb=True), E(n, scale=0.5), E(n, scale=0.25), E(n, vr=5),
-                    E(n, gate=2.0), E(n, gate=2.0, **sk), E(n, refiner=ref, refiner_tag="m288davis"),
-                    E(n, "medium", **sk), E(n, refiner=rsn, refiner_tag="m288snap", **sk)]
-        out += [E(12, trigger="motion", tau=8), E(12, trigger="area", tau=0.05), E(12, trigger="resid", tau=18),
-                E(12, fb=True, trigger="fb", tau=0.4)]
+            out += [
+                E(n),
+                E(n, **sk),
+                E(n, "medium"),
+                E(n, fb=True),
+                E(n, scale=0.5),
+                E(n, scale=0.25),
+                E(n, vr=5),
+                E(n, gate=2.0),
+                E(n, gate=2.0, **sk),
+                E(n, refiner=ref, refiner_tag="m288davis"),
+                E(n, "medium", **sk),
+                E(n, refiner=rsn, refiner_tag="m288snap", **sk),
+            ]
+        out += [
+            E(12, trigger="motion", tau=8),
+            E(12, trigger="area", tau=0.05),
+            E(12, trigger="resid", tau=18),
+            E(12, fb=True, trigger="fb", tau=0.4),
+        ]
     elif grid == "ego":
-        out = [HeavyEveryFrame(), TinyEveryFrame(), TinySnap(), E(1, snap=1e-3, snap_r=8, snap_key=True)]
+        out = [
+            HeavyEveryFrame(),
+            TinyEveryFrame(),
+            TinySnap(),
+            E(1, snap=1e-3, snap_r=8, snap_key=True),
+        ]
         sk = dict(snap=1e-3, snap_r=8, snap_key=True)
         for n in (2, 3, 4, 8):
-            out += [E(n), E(n, ego="klt"), E(n, ego="gyro"), E(n, "medium"), E(n, "medium", ego="gyro"),
-                    E(n, **sk), E(n, ego="gyro", **sk), E(n, ego="klt", **sk)]
+            out += [
+                E(n),
+                E(n, ego="klt"),
+                E(n, ego="gyro"),
+                E(n, "medium"),
+                E(n, "medium", ego="gyro"),
+                E(n, **sk),
+                E(n, ego="gyro", **sk),
+                E(n, ego="klt", **sk),
+            ]
     return out
 
 
@@ -145,11 +196,25 @@ def run_seq(job):
                 cheap.append(info["cheap_ms"])
             flowed += bool(info.get("flowed", False))
         label = s.params.get("label") or f"{s.name} N={s.params.get('N', 1)}"
-        rows.append({"seq": seq, "label": label, "strategy": s.name, "N": s.params.get("N", 1), "frames": len(gt),
-                     "scored": len(ious), "iou_sum": float(np.sum(ious)), "iou_p10": float(np.quantile(ious, .1)) if ious else np.nan,
-                     "heavy_calls": o.counts.heavy, "tiny_calls": o.counts.tiny, "flow_calls": o.counts.flow,
-                     "flowed_frames": flowed, "cheap_ms_sum": float(np.sum(cheap)), "cheap_frames": len(cheap),
-                     "cheap_ms_p50": float(np.median(cheap)) if cheap else 0.0})
+        rows.append(
+            {
+                "seq": seq,
+                "label": label,
+                "strategy": s.name,
+                "N": s.params.get("N", 1),
+                "frames": len(gt),
+                "scored": len(ious),
+                "iou_sum": float(np.sum(ious)),
+                "iou_p10": float(np.quantile(ious, 0.1)) if ious else np.nan,
+                "heavy_calls": o.counts.heavy,
+                "tiny_calls": o.counts.tiny,
+                "flow_calls": o.counts.flow,
+                "flowed_frames": flowed,
+                "cheap_ms_sum": float(np.sum(cheap)),
+                "cheap_frames": len(cheap),
+                "cheap_ms_p50": float(np.median(cheap)) if cheap else 0.0,
+            }
+        )
     print(seq, flush=True)
     return rows
 
@@ -157,7 +222,9 @@ def run_seq(job):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("davis_root")
-    p.add_argument("--grid", required=True, choices=["main", "combo", "snap2", "refine", "final", "ego"])
+    p.add_argument(
+        "--grid", required=True, choices=["main", "combo", "snap2", "refine", "final", "ego"]
+    )
     p.add_argument("--run-root", default="runs/davis")
     p.add_argument("--seqs", nargs="*")
     p.add_argument("--ego", help="dir of ego-motion clips from scripts/ego.py")
@@ -187,13 +254,15 @@ def main():
 
 def summarize(df):
     g = df.groupby("label", sort=False).sum(numeric_only=True)
-    s = pd.DataFrame({
-        "iou": g.iou_sum / g.scored,
-        "key_frac": g.heavy_calls / g.frames,
-        "flow_frac": g.flowed_frames / g.frames,
-        "cheap_ms_mean": g.cheap_ms_sum / g.cheap_frames.clip(lower=1),
-        "cheap_cpu_ms_per_frame": g.cheap_ms_sum / g.frames,
-    })
+    s = pd.DataFrame(
+        {
+            "iou": g.iou_sum / g.scored,
+            "key_frac": g.heavy_calls / g.frames,
+            "flow_frac": g.flowed_frames / g.frames,
+            "cheap_ms_mean": g.cheap_ms_sum / g.cheap_frames.clip(lower=1),
+            "cheap_cpu_ms_per_frame": g.cheap_ms_sum / g.frames,
+        }
+    )
     return s.round(4)
 
 

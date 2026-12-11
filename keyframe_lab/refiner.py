@@ -12,6 +12,7 @@ and it only has to learn the fixes: pixels flow dragged along with the backgroun
 that moved faster than DIS tracked, regions uncovered since the keyframe. Trained to match
 the heavy model's mask on the current frame (pseudo-GT), on DAVIS train sequences only.
 """
+
 from __future__ import annotations
 
 import time
@@ -26,8 +27,14 @@ EPS = 1e-3
 
 
 def _block(i, o):
-    return nn.Sequential(nn.Conv2d(i, o, 3, padding=1), nn.BatchNorm2d(o), nn.ReLU(inplace=True),
-                         nn.Conv2d(o, o, 3, padding=1), nn.BatchNorm2d(o), nn.ReLU(inplace=True))
+    return nn.Sequential(
+        nn.Conv2d(i, o, 3, padding=1),
+        nn.BatchNorm2d(o),
+        nn.ReLU(inplace=True),
+        nn.Conv2d(o, o, 3, padding=1),
+        nn.BatchNorm2d(o),
+        nn.ReLU(inplace=True),
+    )
 
 
 class TinyUNet(nn.Module):
@@ -64,9 +71,16 @@ def make_input(frame, soft, conf, size):
     """-> (5, h, w) float32 network input at low resolution."""
     h, w = soft.shape
     lw, lh = low_res_size(h, w, size)
-    rgb = cv2.resize(frame, (lw, lh), interpolation=cv2.INTER_AREA)[..., ::-1].astype(np.float32) / 255
+    rgb = (
+        cv2.resize(frame, (lw, lh), interpolation=cv2.INTER_AREA)[..., ::-1].astype(np.float32)
+        / 255
+    )
     m = cv2.resize(soft.astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA)
-    c = np.ones_like(m) if conf is None else cv2.resize(conf.astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA)
+    c = (
+        np.ones_like(m)
+        if conf is None
+        else cv2.resize(conf.astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA)
+    )
     return np.concatenate([rgb.transpose(2, 0, 1), m[None], c[None]]).astype(np.float32)
 
 

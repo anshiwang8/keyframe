@@ -1,4 +1,5 @@
 """Mask utilities: IoU, compact storage."""
+
 from __future__ import annotations
 
 import numpy as np

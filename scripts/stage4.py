@@ -8,6 +8,7 @@ DAVIS val sequences.
 Only sequences kept by run_davis.py are used. Train/val is DAVIS 2017's own split, so no
 clip is in both.
 """
+
 import argparse
 import json
 import time
@@ -25,7 +26,14 @@ from keyframe_lab.flow import DISFlow, fb_confidence, warp
 from keyframe_lab.learned import FEATURES, ConfChained, IoUPredictor, trigger_features
 from keyframe_lab.masks import iou
 from keyframe_lab.refiner import make_input
-from keyframe_lab.strategies import FlowStore, HeavyEveryFrame, HoldLast, Oracle, TinyEveryFrame, WarpChained
+from keyframe_lab.strategies import (
+    FlowStore,
+    HeavyEveryFrame,
+    HoldLast,
+    Oracle,
+    TinyEveryFrame,
+    WarpChained,
+)
 from keyframe_lab.video import load_frames
 
 HEAVY, TINY = "yolo11x-seg", "yolo11n-seg"
@@ -71,8 +79,16 @@ def data_seq(job):
             Y.append(y)
             feats = trigger_features(t - k, soft, acc, key_area, fwd[t])
             F.append(feats)
-            rows.append({"seq": seq, "k": k, "t": t, "gap": t - k, "iou": iou(soft > 0.5, heavy.masks[t]),
-                         "iou_davis": iou(soft > 0.5, gt[t])})
+            rows.append(
+                {
+                    "seq": seq,
+                    "k": k,
+                    "t": t,
+                    "gap": t - k,
+                    "iou": iou(soft > 0.5, heavy.masks[t]),
+                    "iou_davis": iou(soft > 0.5, gt[t]),
+                }
+            )
     return X, Y, F, rows
 
 
@@ -135,8 +151,8 @@ def cmd_train(a):
     def loss_on(idx):
         x, y, m, base = batch(idx)
         logit = base + net(x)
-        l = Fn.binary_cross_entropy_with_logits(logit, y, reduction="none")
-        return (l * m).sum() / m.sum(), logit, y, m
+        bce = Fn.binary_cross_entropy_with_logits(logit, y, reduction="none")
+        return (bce * m).sum() / m.sum(), logit, y, m
 
     def val_iou():
         net.eval()
@@ -147,8 +163,10 @@ def cmd_train(a):
                 _, logit, y, m = loss_on(idx)
                 x, _, _, base = batch(idx)
                 pr, p0, yy = (logit > 0) & (m > 0), (base > 0) & (m > 0), y > 0.5
-                inter += (pr & yy).sum().item(); union += (pr | yy).sum().item()
-                inter0 += (p0 & yy).sum().item(); union0 += (p0 | yy).sum().item()
+                inter += (pr & yy).sum().item()
+                union += (pr | yy).sum().item()
+                inter0 += (p0 & yy).sum().item()
+                union0 += (p0 | yy).sum().item()
         net.train()
         return inter / union, inter0 / union0
 
@@ -161,15 +179,20 @@ def cmd_train(a):
         for i in range(0, len(tr_idx), a.batch):
             idx = tr_idx[i : i + a.batch]
             if i == a.batch * 10:
-                print(f"  ~{(time.time() - t_ep) / 10 * len(tr_idx) / a.batch / 60:.1f} min/epoch", flush=True)
-            l, *_ = loss_on(idx)
+                print(
+                    f"  ~{(time.time() - t_ep) / 10 * len(tr_idx) / a.batch / 60:.1f} min/epoch",
+                    flush=True,
+                )
+            loss, *_ = loss_on(idx)
             opt.zero_grad()
-            l.backward()
+            loss.backward()
             opt.step()
-            tot += l.item() * len(idx)
+            tot += loss.item() * len(idx)
         v, v0 = val_iou()
-        print(f"epoch {ep}: train bce {tot / len(tr_idx):.4f} | held-out pooled IoU {v:.4f} (warped input {v0:.4f})",
-              flush=True)
+        print(
+            f"epoch {ep}: train bce {tot / len(tr_idx):.4f} | held-out pooled IoU {v:.4f} (warped input {v0:.4f})",
+            flush=True,
+        )
         if v > best:
             best, best_state = v, {k: t.clone() for k, t in net.state_dict().items()}
             Refiner(net, a.size).save("runs/refiner/refiner.pt")  # checkpoint the best so far
@@ -184,8 +207,17 @@ def cmd_train(a):
     mae = np.abs(p - rows.iou.values[va]).mean()
     pred = IoUPredictor().fit(F, rows.iou.values)  # refit on all train sequences
     np.savez(OUT / "trigger.npz", w=pred.w)
-    (OUT / "trigger_fit.json").write_text(json.dumps({"held_out_corr": corr, "held_out_mae": mae,
-                                                       "features": FEATURES, "w": pred.w.tolist()}, indent=2))
+    (OUT / "trigger_fit.json").write_text(
+        json.dumps(
+            {
+                "held_out_corr": corr,
+                "held_out_mae": mae,
+                "features": FEATURES,
+                "w": pred.w.tolist(),
+            },
+            indent=2,
+        )
+    )
     print(f"trigger IoU predictor: held-out corr {corr:.3f}, MAE {mae:.3f}")
 
 
@@ -203,7 +235,11 @@ def eval_seq(job):
     trig = IoUPredictor(np.load(OUT / "trigger.npz")["w"])
     store = FlowStore(frames, DISFlow(a.flow), max_items=400)
     ns = [2, 3, 4, 6, 8, 12, 16]
-    plan = [HeavyEveryFrame(), TinyEveryFrame()] + [HoldLast(n) for n in ns] + [WarpChained(n) for n in ns]
+    plan = (
+        [HeavyEveryFrame(), TinyEveryFrame()]
+        + [HoldLast(n) for n in ns]
+        + [WarpChained(n) for n in ns]
+    )
     plan += [ConfChained(n=n, refiner=ref) for n in ns]
     plan += [ConfChained(trigger=trig, tau=tau) for tau in a.taus]
     plan += [ConfChained(trigger=trig, tau=tau, refiner=ref) for tau in a.taus]
@@ -211,10 +247,17 @@ def eval_seq(job):
     for s in plan:
         o = Oracle(heavy.masks, tiny.masks, frames, store)
         summ, pf = evaluate(s, o, heavy.masks, CostModel(0), heavy.meta.fps, extra_gt={"davis": gt})
-        name = s.name + ("+refiner" if getattr(s, "refiner", None) is not None else "") + \
-            ("+trigger" if getattr(s, "trigger", None) is not None else "")
+        name = (
+            s.name
+            + ("+refiner" if getattr(s, "refiner", None) is not None else "")
+            + ("+trigger" if getattr(s, "trigger", None) is not None else "")
+        )
         rows.append({**summ, "strategy": name, "seq": seq, "frames": len(pf)})
-        pfs.append(pf.assign(seq=seq, strategy=name, N=s.params.get("N", np.nan), tau=s.params.get("tau", np.nan)))
+        pfs.append(
+            pf.assign(
+                seq=seq, strategy=name, N=s.params.get("N", np.nan), tau=s.params.get("tau", np.nan)
+            )
+        )
     return rows, pd.concat(pfs)
 
 
@@ -226,10 +269,16 @@ def cmd_eval(a):
     per_seq = pd.DataFrame([r for rows, _ in res for r in rows])
     pf = pd.concat([p for _, p in res])
     b = json.loads(Path(a.bench).read_text())
-    cost = CostModel(b["heavy_ms"], b["tiny_ms"], b["flow_ms"][a.flow], b["warp_ms"], b.get("refine_ms", 0.0))
-    per_seq["compute_ms"] = (per_seq.heavy_calls * cost.heavy_ms + per_seq.tiny_calls * cost.tiny_ms
-                             + per_seq.flow_calls * cost.flow_ms + per_seq.warp_calls * cost.warp_ms
-                             + per_seq.refine_calls * cost.refine_ms)
+    cost = CostModel(
+        b["heavy_ms"], b["tiny_ms"], b["flow_ms"][a.flow], b["warp_ms"], b.get("refine_ms", 0.0)
+    )
+    per_seq["compute_ms"] = (
+        per_seq.heavy_calls * cost.heavy_ms
+        + per_seq.tiny_calls * cost.tiny_ms
+        + per_seq.flow_calls * cost.flow_ms
+        + per_seq.warp_calls * cost.warp_ms
+        + per_seq.refine_calls * cost.refine_ms
+    )
     for c in ("N", "tau"):
         per_seq[c] = per_seq[c].fillna(-1) if c in per_seq else -1
         pf[c] = pf[c].fillna(-1)
@@ -237,7 +286,9 @@ def cmd_eval(a):
     fps = 24.0
     seconds = per_seq.drop_duplicates("seq").frames.sum() / fps
     g = per_seq.groupby(keys)
-    summ = g[["heavy_calls", "tiny_calls", "flow_calls", "warp_calls", "refine_calls", "compute_ms"]].sum()
+    summ = g[
+        ["heavy_calls", "tiny_calls", "flow_calls", "warp_calls", "refine_calls", "compute_ms"]
+    ].sum()
     summ["compute_ms_per_s"] = summ.compute_ms / seconds
     summ["ms_per_frame"] = summ.compute_ms / (seconds * fps)
     summ["heavy_per_100"] = 100 * summ.heavy_calls / (seconds * fps)
@@ -251,7 +302,9 @@ def cmd_eval(a):
     summ.to_csv(OUT / "summary.csv", index=False)
     per_seq.to_csv(OUT / "per_seq.csv", index=False)
     pf.to_csv(OUT / "per_frame.csv.gz", index=False)
-    with pd.option_context("display.width", 220, "display.max_rows", 200, "display.float_format", "{:.3f}".format):
+    with pd.option_context(
+        "display.width", 220, "display.max_rows", 200, "display.float_format", "{:.3f}".format
+    ):
         print(summ.to_string(index=False))
 
 
@@ -262,7 +315,9 @@ def main():
     p.add_argument("--run-root", default="runs/davis")
     p.add_argument("--flow", default="medium")
     p.add_argument("--size", type=int, default=256, help="refiner input long side")
-    p.add_argument("--stride", type=int, default=3, help="keyframe spacing when sampling training chains")
+    p.add_argument(
+        "--stride", type=int, default=3, help="keyframe spacing when sampling training chains"
+    )
     p.add_argument("--max-gap", type=int, default=16)
     p.add_argument("--epochs", type=int, default=12)
     p.add_argument("--batch", type=int, default=32)

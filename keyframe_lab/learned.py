@@ -10,6 +10,7 @@ Trigger: instead of a heavy call every N frames, predict the current warped mask
 the heavy model from cheap features and call heavy when the prediction drops below tau.
 Sweeping tau gives a heavy-calls vs IoU curve to set against every-N at equal heavy calls.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,7 +20,15 @@ import numpy as np
 
 from .flow import fb_confidence
 
-FEATURES = ["since_key", "uncertain_in_mask", "lowconf_frac", "area_ratio", "flow_mag", "border", "edge_uncertain"]
+FEATURES = [
+    "since_key",
+    "uncertain_in_mask",
+    "lowconf_frac",
+    "area_ratio",
+    "flow_mag",
+    "border",
+    "edge_uncertain",
+]
 _K = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
 
 
@@ -33,8 +42,18 @@ def trigger_features(since_key, soft, acc, key_area, flow) -> np.ndarray:
     unc = 1 - acc[band]
     mag = np.sqrt((flow[band] ** 2).sum(-1)).mean()
     border = float(m[0].any() or m[-1].any() or m[:, 0].any() or m[:, -1].any())
-    return np.array([since_key, unc.mean(), (acc[band] < 0.5).mean(),
-                     area / max(key_area, 1), mag, border, (1 - acc[edge]).mean() if edge.any() else 0], np.float32)
+    return np.array(
+        [
+            since_key,
+            unc.mean(),
+            (acc[band] < 0.5).mean(),
+            area / max(key_area, 1),
+            mag,
+            border,
+            (1 - acc[edge]).mean() if edge.any() else 0,
+        ],
+        np.float32,
+    )
 
 
 @dataclass
@@ -51,7 +70,9 @@ class IoUPredictor:
 
     def fit(self, X, y, ridge=1e-3):
         A = self.design(X)
-        self.w = np.linalg.solve(A.T @ A + ridge * np.eye(A.shape[1]), A.T @ np.asarray(y, np.float32))
+        self.w = np.linalg.solve(
+            A.T @ A + ridge * np.eye(A.shape[1]), A.T @ np.asarray(y, np.float32)
+        )
         return self
 
     def __call__(self, x) -> float:
@@ -101,7 +122,9 @@ class ConfChained:
                 acc = oracle.warp(acc, f) * fb_confidence(f, b)
                 feats = trigger_features(t - k, soft, acc, key_area, f)
                 self.log.append((t, feats))
-                if self.trigger is not None and (self.trigger(feats) < self.tau or t - k >= self.max_gap):
+                if self.trigger is not None and (
+                    self.trigger(feats) < self.tau or t - k >= self.max_gap
+                ):
                     fire = True
             if fire:
                 k = t

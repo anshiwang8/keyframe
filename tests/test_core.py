@@ -16,8 +16,10 @@ def moving_square(T=20, H=32, W=40, step=1):
 def test_iou_basics():
     a = np.zeros((4, 4), bool)
     assert iou(a, a) == 1.0  # both empty
-    b = a.copy(); b[:2] = True
-    c = a.copy(); c[1:3] = True
+    b = a.copy()
+    b[:2] = True
+    c = a.copy()
+    c[1:3] = True
     assert iou(b, b) == 1.0
     assert iou(b, c) == pytest.approx(4 / 12)
     assert iou(b, a) == 0.0
@@ -50,7 +52,9 @@ def test_hold_last_counts_and_degrades(n):
 
 def test_hold_last_iou_monotone_in_n_on_steady_motion():
     gt = moving_square(T=40)
-    ious = [evaluate(HoldLast(n), Oracle(gt), gt, CostModel(1), 10)[0]["mean_iou"] for n in (1, 2, 4, 8)]
+    ious = [
+        evaluate(HoldLast(n), Oracle(gt), gt, CostModel(1), 10)[0]["mean_iou"] for n in (1, 2, 4, 8)
+    ]
     assert ious == sorted(ious, reverse=True)
 
 

@@ -19,6 +19,7 @@ pre_ms (letterbox, CPU), run_ms (session.run: device time plus transfers), post_
 Output matches models.YoloPersonSegmenter: the union of all instances of one COCO class as
 an HxW bool mask at the frame's resolution (conf 0.25, NMS IoU 0.7, Ultralytics defaults).
 """
+
 from __future__ import annotations
 
 import os
@@ -59,7 +60,9 @@ def make_session(path: str, device: str, threads: int | None = None, cache_dir: 
         providers = ["CPUExecutionProvider"]
     elif device == "dml":
         if "DmlExecutionProvider" not in avail:
-            raise RuntimeError("DmlExecutionProvider missing: pip uninstall -y onnxruntime; pip install onnxruntime-directml")
+            raise RuntimeError(
+                "DmlExecutionProvider missing: pip uninstall -y onnxruntime; pip install onnxruntime-directml"
+            )
         opts.enable_mem_pattern = False  # required by the DirectML EP
         opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         providers = [("DmlExecutionProvider", {"device_id": 0}), "CPUExecutionProvider"]
@@ -67,10 +70,15 @@ def make_session(path: str, device: str, threads: int | None = None, cache_dir: 
         cache_dir = str(Path(cache_dir or "runs/vitisai_cache").resolve())
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
         # Which ops landed on the NPU vs fell back to CPU; read it after the first run.
-        os.environ.setdefault("XLNX_ONNX_EP_REPORT_FILE", str(Path(cache_dir) / f"{Path(path).stem}_report.json"))
+        os.environ.setdefault(
+            "XLNX_ONNX_EP_REPORT_FILE", str(Path(cache_dir) / f"{Path(path).stem}_report.json")
+        )
         vai = {"cache_dir": cache_dir, "cache_key": Path(path).stem}
         if is_quantized(path):  # INT8 on STX/KRK: X2 backend, no xclbin
-            vai |= {"enable_cache_file_io_in_mem": "0", "target": os.environ.get("KF_VAI_TARGET", "X2")}
+            vai |= {
+                "enable_cache_file_io_in_mem": "0",
+                "target": os.environ.get("KF_VAI_TARGET", "X2"),
+            }
             vai["cache_key"] += "_" + vai["target"]
         if "VitisAIExecutionProvider" not in avail:
             # No Ryzen AI Software env: use the VitisAI EP that Windows ML downloads
@@ -78,7 +86,9 @@ def make_session(path: str, device: str, threads: int | None = None, cache_dir: 
             sess = _winml_npu_session(path, opts, vai)
             if sess is not None:
                 return sess
-            raise RuntimeError("VitisAIExecutionProvider missing: use the Ryzen AI conda env or the Windows ML venv (see README)")
+            raise RuntimeError(
+                "VitisAIExecutionProvider missing: use the Ryzen AI conda env or the Windows ML venv (see README)"
+            )
         providers = [("VitisAIExecutionProvider", vai), "CPUExecutionProvider"]
     else:
         raise ValueError(f"device must be one of {DEVICES}")
@@ -117,15 +127,30 @@ def letterbox(frame: np.ndarray, hw: tuple[int, int]):
     H, W = hw
     r = min(H / h0, W / w0)
     nw, nh = int(round(w0 * r)), int(round(h0 * r))
-    img = cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_LINEAR) if (nw, nh) != (w0, h0) else frame
+    img = (
+        cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_LINEAR)
+        if (nw, nh) != (w0, h0)
+        else frame
+    )
     left, top = int(round((W - nw) / 2 - 0.1)), int(round((H - nh) / 2 - 0.1))
-    img = cv2.copyMakeBorder(img, top, H - nh - top, left, W - nw - left, cv2.BORDER_CONSTANT, value=(114, 114, 114))
+    img = cv2.copyMakeBorder(
+        img, top, H - nh - top, left, W - nw - left, cv2.BORDER_CONSTANT, value=(114, 114, 114)
+    )
     x = cv2.dnn.blobFromImage(img, 1 / 255.0, swapRB=True)  # NCHW float32 RGB
     return x, r, (left, top)
 
 
-def person_mask(out0: np.ndarray, protos: np.ndarray, frame_hw, in_hw, r, pad, cls: int,
-                conf: float = 0.25, iou_thr: float = 0.7) -> np.ndarray:
+def person_mask(
+    out0: np.ndarray,
+    protos: np.ndarray,
+    frame_hw,
+    in_hw,
+    r,
+    pad,
+    cls: int,
+    conf: float = 0.25,
+    iou_thr: float = 0.7,
+) -> np.ndarray:
     """out0: (1, 4+nc+nm, N) raw head output (cx, cy, w, h in input pixels, class scores,
     mask coefficients). protos: (1, nm, mh, mw). Returns the union of all kept instances of
     `cls` as a bool mask of size frame_hw."""
@@ -139,14 +164,18 @@ def person_mask(out0: np.ndarray, protos: np.ndarray, frame_hw, in_hw, r, pad, c
         return np.zeros((h0, w0), bool)
     boxes = p[:4, keep].T  # cx cy w h
     sc = scores[keep]
-    coef = p[4 + nc:, keep].T  # (K, nm)
+    coef = p[4 + nc :, keep].T  # (K, nm)
     # Ultralytics only keeps a box under the class its score is highest for
-    best = p[4:4 + nc, keep].argmax(0) == cls
+    best = p[4 : 4 + nc, keep].argmax(0) == cls
     boxes, sc, coef = boxes[best], sc[best], coef[best]
     if not len(sc):
         return np.zeros((h0, w0), bool)
-    xywh = np.c_[boxes[:, 0] - boxes[:, 2] / 2, boxes[:, 1] - boxes[:, 3] / 2, boxes[:, 2], boxes[:, 3]]
-    idx = np.array(cv2.dnn.NMSBoxes(xywh.tolist(), sc.tolist(), conf, iou_thr), dtype=int).reshape(-1)
+    xywh = np.c_[
+        boxes[:, 0] - boxes[:, 2] / 2, boxes[:, 1] - boxes[:, 3] / 2, boxes[:, 2], boxes[:, 3]
+    ]
+    idx = np.array(cv2.dnn.NMSBoxes(xywh.tolist(), sc.tolist(), conf, iou_thr), dtype=int).reshape(
+        -1
+    )
     xywh, coef = xywh[idx], coef[idx]
     logits = (coef @ protos[0].reshape(nm, -1)).reshape(-1, mh, mw)  # (K, mh, mw), >0 = inside
     # Decode each instance at frame resolution inside its own box only (Ultralytics'
@@ -163,13 +192,24 @@ def person_mask(out0: np.ndarray, protos: np.ndarray, frame_hw, in_hw, r, pad, c
         if X1 <= X0 or Y1 <= Y0:
             continue
         # frame pixel (X, Y) centre -> proto coords: ((X + .5) * r + left) * sx - .5
-        M = np.float32([[r * sx, 0, ((X0 + 0.5) * r + left) * sx - 0.5],
-                        [0, r * sy, ((Y0 + 0.5) * r + top) * sy - 0.5]])
-        roi = cv2.warpAffine(lg.astype(np.float32), M, (X1 - X0, Y1 - Y0),
-                             flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+        M = np.float32(
+            [
+                [r * sx, 0, ((X0 + 0.5) * r + left) * sx - 0.5],
+                [0, r * sy, ((Y0 + 0.5) * r + top) * sy - 0.5],
+            ]
+        )
+        roi = cv2.warpAffine(
+            lg.astype(np.float32),
+            M,
+            (X1 - X0, Y1 - Y0),
+            flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+            borderMode=cv2.BORDER_REPLICATE,
+        )
         xs = np.arange(X0, X1) + 0.5
         ys = np.arange(Y0, Y1) + 0.5
-        inside = (roi > 0) & ((xs >= fx0) & (xs < fx1))[None, :] & ((ys >= fy0) & (ys < fy1))[:, None]
+        inside = (
+            (roi > 0) & ((xs >= fx0) & (xs < fx1))[None, :] & ((ys >= fy0) & (ys < fy1))[:, None]
+        )
         out[Y0:Y1, X0:X1] |= inside
     return out
 
@@ -177,8 +217,15 @@ def person_mask(out0: np.ndarray, protos: np.ndarray, frame_hw, in_hw, r, pad, c
 class OrtSegmenter:
     """Callable like YoloPersonSegmenter: seg(frame) -> OrtSegResult."""
 
-    def __init__(self, path: str, device: str = "cpu", target: str = "person", conf: float = 0.25,
-                 threads: int | None = None, cache_dir: str | None = None):
+    def __init__(
+        self,
+        path: str,
+        device: str = "cpu",
+        target: str = "person",
+        conf: float = 0.25,
+        threads: int | None = None,
+        cache_dir: str | None = None,
+    ):
         self.path, self.device = path, device
         self.name = f"{Path(path).stem}@{device}"
         self.cls, self.conf = TARGETS[target], conf
@@ -204,4 +251,6 @@ class OrtSegmenter:
         t2 = time.perf_counter()
         mask = person_mask(out0, protos, frame.shape[:2], self.in_hw, r, pad, self.cls, self.conf)
         t3 = time.perf_counter()
-        return OrtSegResult(mask, (t3 - t0) * 1e3, (t1 - t0) * 1e3, (t2 - t1) * 1e3, (t3 - t2) * 1e3)
+        return OrtSegResult(
+            mask, (t3 - t0) * 1e3, (t1 - t0) * 1e3, (t2 - t1) * 1e3, (t3 - t2) * 1e3
+        )
