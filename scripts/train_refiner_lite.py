@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
-OUT = Path("runs/lean/refiner_train.npz")
+OUT = Path("runs/lean/refiner_train.npz")  # --data-out overrides
 
 
 def data_seq(job):
@@ -28,17 +28,32 @@ def data_seq(job):
 
     cv2.setNumThreads(1)
     heavy = MaskCache.load(Path(a.run_root) / seq / "yolo11x-seg.npz").masks
+    keys = MaskCache.load(Path(a.run_root) / seq / f"{a.keyframes}.npz").masks if a.keyframes else heavy
+    if a.target == "davis":  # DAVIS hand labels of the person objects (train split only)
+        from keyframe_lab.davis import load_ids, person_gt
+
+        heavy = person_gt(load_ids(a.davis_root, seq), heavy, 0.5).mask
     frames = load_frames(str(jpeg_dir(a.davis_root, seq)))
     roi = a.flow.endswith("+roi")
     preset, _, scale = a.flow.removesuffix("+roi").partition("@")
     lc = LeanChained(preset=preset, scale=float(scale or 1), roi=roi)
     flow = CropFlow(lc.preset, lc.scale)
     grey = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames]
+    if a.snap:  # train on the edge-snapped chain (keyframe_lab/eff.py), the input it will see
+        from keyframe_lab.eff import Dis, EffChained
+
+        ec = EffChained(snap=1e-3, snap_r=8, snap_key=True)
+        ec.flow = Dis(lc.preset, lc.scale)
     X, Y, B = [], [], []
     for k in range(0, len(frames) - 1, a.stride):
-        soft = heavy[k].astype(np.float32)
+        soft = keys[k].astype(np.float32)
+        if a.snap:
+            soft = ec._snap_full(soft, grey[k])
         for t in range(k + 1, min(k + a.max_gap + 1, len(frames))):
-            soft, _ = lc._step(soft, grey[t], grey[t - 1], flow)
+            if a.snap:
+                soft = ec._step(soft, grey[t], grey[t - 1])[0]
+            else:
+                soft, _ = lc._step(soft, grey[t], grey[t - 1], flow)
             r = crop_input(frames[t], soft, a.size)
             if r is None:
                 break
@@ -53,7 +68,8 @@ def data_seq(job):
 def cmd_data(a):
     from keyframe_lab.davis import split
 
-    seqs = pd.read_csv(Path(a.run_root) / "sequences.csv")
+    sp = Path(a.run_root) / "sequences.csv"
+    seqs = pd.read_csv(sp if sp.exists() else "docs/week2/sequences.csv")
     train = sorted(set(seqs[seqs.kept].seq) & set(split(a.davis_root, "train")))
     print(len(train), "train clips")
     with Pool(a.workers) as p:
@@ -63,8 +79,8 @@ def cmd_data(a):
     B = np.stack([b for r in res for b in r[2]])
     S = np.concatenate([np.full(len(r[0]), i) for i, r in enumerate(res)])  # clip index, for a held-out split
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(OUT, X=X, Y=Y, B=B, S=S)
-    print(X.shape, "->", OUT)
+    np.savez_compressed(a.data_out, X=X, Y=Y, B=B, S=S)
+    print(X.shape, "->", a.data_out)
 
 
 def cmd_train(a):
@@ -76,7 +92,7 @@ def cmd_train(a):
 
     torch.manual_seed(0)
     torch.set_num_threads(a.threads)
-    z = np.load(OUT)
+    z = np.load(a.data_out)
     X = torch.from_numpy(z["X"]).float() / 255
     Y = torch.from_numpy(z["Y"]).float() / 255
     B = torch.from_numpy(z["B"]).float()
@@ -141,6 +157,10 @@ def main():
     p.add_argument("--epochs", type=int, default=20)
     p.add_argument("--bs", type=int, default=64)
     p.add_argument("--out", default="models/refiner_lite.pt")
+    p.add_argument("--data-out", default=str(OUT))
+    p.add_argument("--snap", action="store_true", help="edge-snapped chain as input")
+    p.add_argument("--keyframes", help="cache name of the keyframe model (default: yolo11x-seg)")
+    p.add_argument("--target", choices=["x", "davis"], default="x", help="pseudo-GT from yolo11x-seg or DAVIS labels")
     a = p.parse_args()
     {"data": cmd_data, "train": cmd_train}[a.cmd](a)
 
