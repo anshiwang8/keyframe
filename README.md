@@ -1,215 +1,419 @@
 # Keyframe
 
-Run an accurate segmentation model only on some frames, and move its mask with optical flow
-on the frames in between. It's the frame-generation idea from DLSS applied to video
-segmentation: an expensive result every few frames, cheap motion-based ones in between.
+**Video segmentation on a laptop NPU: run an accurate model on keyframes, propagate its masks with optical flow.**
 
-The final version runs on a Ryzen AI laptop with no NVIDIA GPU, with the keyframe model on
-the laptop's NPU. Every variant was scored on all 36 DAVIS 2017 clips with people (2,410
-frames) against DAVIS's hand-drawn masks. Every number below is measured, and the scripts
-that produce each one are in this repo.
+[Results](#results) · [Method](#method) · [Trade-offs](#engineering-decisions-and-trade-offs) · [Limitations](#limitations-and-failure-cases) · [Reproduce](#reproducing-the-results) · [Write-up by stage](#documentation)
 
-![YOLO11n on the CPU vs YOLO11m on the NPU, every frame and every 3rd frame with flow](docs/video/keyframe.gif)
+![Side-by-side masks on DAVIS motocross-jump and parkour, with live IoU, time and energy graphs](docs/video/keyframe.gif)
 
-Left: the small model (YOLO11n-seg) on every frame, on the CPU. Middle: a model with 8x the
-parameters (YOLO11m-seg INT8) on every frame, on the NPU. Right: the same NPU model on every
-3rd frame, with its mask moved by DIS optical flow in between. The white outline is the DAVIS
-label. The clips are `motocross-jump`, where the small model loses the rider, and `parkour`,
-where it's slightly better than the NPU model. The [mp4](docs/video/keyframe.mp4) has four
-clips.
+<sub>Left: YOLO11n-seg on every frame (CPU). Middle: YOLO11m-seg INT8 on every frame (NPU). Right: YOLO11m-seg INT8 on every 3rd frame (NPU), DIS optical flow in between. White outline: DAVIS hand label. Clips: `motocross-jump` (the small model loses the rider) and `parkour` (the small model is slightly ahead). Full video with four clips: [`keyframe.mp4`](docs/video/keyframe.mp4).</sub>
+
+Cutting a person out of video, for background blur in a call or masking in an editor, needs a
+segmentation mask on every frame. Small models are fast but drop people on hard frames; larger
+models are more accurate but too slow for a laptop CPU. This project measures two ways around
+that on an AMD Ryzen AI laptop: run the larger model on the laptop's neural processing unit
+(NPU), and run it only on some frames ("keyframes"), moving its mask along with the motion in
+the frames in between. The idea is borrowed from frame generation in DLSS: an expensive result
+every few frames, cheap motion-based ones in between.
+
+Every configuration was scored on all 36 DAVIS 2017 clips that contain people (2,410 frames)
+against DAVIS's hand-drawn masks, and timed, profiled and power-logged on the laptop.
+
+| | YOLO11n, every frame, CPU | YOLO11m INT8, every frame, NPU |
+|---|---|---|
+| Accuracy (IoU vs DAVIS) | 0.756 | **0.771** |
+| Latency at 30 fps, p50 / p95 | 79 / 325 ms, falls behind | **28 / 32 ms** |
+| CPU cores busy | 8.7 | **1.1** |
+| Energy per frame, on battery | 1009 mJ | **326 mJ** |
+
+For recorded video, running YOLO11m on the NPU on every 3rd frame with flow in between takes
+**14.7 ms and 170 mJ per frame** at 0.762 IoU, the fastest and cheapest setup measured.
+
+## Contents
+
+- [Results](#results)
+- [Method](#method)
+- [Engineering decisions and trade-offs](#engineering-decisions-and-trade-offs)
+- [Limitations and failure cases](#limitations-and-failure-cases)
+- [Hardware requirements](#hardware-requirements)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Reproducing the results](#reproducing-the-results)
+- [Repository layout](#repository-layout)
+- [Documentation](#documentation)
+- [References](#references)
+- [License](#license)
 
 ## Results
 
-Laptop: AMD Ryzen AI 7 350 (8 Zen 5 cores, XDNA 2 NPU), Windows 11. IoU is against DAVIS
-labels, averaged over all frames; p10 is the 10th-percentile frame. Energy is the whole
-laptop on battery, above idle, per frame (HWiNFO, mean of 3 runs).
+All numbers in this section come from one laptop: AMD Ryzen AI 7 350 (8 Zen 5 cores, Radeon
+860M, XDNA 2 NPU), Windows 11, NPU driver 32.0.20102. IoU is intersection over union with the
+DAVIS person masks, averaged over all 2,410 frames; p10 is the 10th-percentile frame, because
+the bad frames are what a viewer notices. Configurations ran one at a time on an otherwise idle
+machine.
 
-**Live camera** (frames arrive at 30 fps, no look-ahead; latency is camera frame to mask):
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/laptop_dark.png">
+  <img alt="Accuracy, CPU cores and energy per frame for five configurations on battery" src="docs/assets/laptop_light.png">
+</picture>
 
-| Live, 30 fps | IoU | p10 | latency p50 / p95 | CPU cores | peak memory | energy / frame |
-|---|---|---|---|---|---|---|
-| YOLO11n every frame, CPU | 0.756 | 0.605 | 79 / 325 ms, falls behind | 8.4 | 1151 MB | 1009 mJ |
-| **YOLO11m INT8 every frame, NPU** | **0.771** | **0.641** | **28 / 32 ms** | **1.0** | **1155 MB** | **326 mJ** |
-| YOLO11m INT8 every 2nd frame + flow, NPU | 0.761 | 0.635 | 26 / 34 ms | 0.8 | 1162 MB | 249 mJ |
+### Live camera
 
-**Recorded video** (the next keyframe can be read ahead, so the NPU runs in parallel with
-the flow on the CPU):
+Frames are fed at 30 fps with no look-ahead, as from a webcam. Latency is from a frame's
+arrival to its mask ([`docs/npu/live.jsonl`](docs/npu/live.jsonl)).
 
-| Recorded | IoU | p10 | ms / frame | CPU cores | peak memory | energy / frame |
-|---|---|---|---|---|---|---|
-| YOLO11n every frame, CPU | 0.756 | 0.605 | 35.9 | 8.7 | 1154 MB | not measured |
-| YOLO11m INT8 every 3rd frame + flow, CPU | 0.766 | 0.626 | 29.8 | 3.3 | 816 MB | 480 mJ |
-| **YOLO11m INT8 every 3rd frame + flow, NPU** | **0.762** | **0.623** | **14.7** | **2.5** | **1199 MB** | **170 mJ** |
-| YOLO11m INT8 every 2nd frame + flow, NPU | 0.772 | 0.635 | 20.5 | 1.9 | 1200 MB | not measured |
+| Live, 30 fps | IoU | p10 | Latency p50 / p95 | CPU cores | Peak memory |
+|---|---|---|---|---|---|
+| YOLO11n every frame, CPU (PyTorch) | 0.756 | 0.605 | 79 / 325 ms, falls behind | 8.7 | 1150 MB |
+| **YOLO11m INT8 288x512 every frame, NPU** | **0.771** | **0.641** | **28 / 32 ms** | **1.1** | **1156 MB** |
+| YOLO11m INT8 288x512 every 2nd frame + flow, NPU | 0.761 | 0.635 | 26 / 34 ms | 0.9 | 1163 MB |
+| YOLO11m INT8 384x640 every 2nd frame + flow, NPU | 0.772 | 0.635 | 37 / 48 ms | 1.1 | 1198 MB |
+| YOLO11m INT8 384x640 every frame, NPU | 0.781 | 0.646 | 236 / 494 ms, falls behind | 1.4 | 1193 MB |
+| YOLO11m INT8 288x512 every 2nd frame, catch-up warp, NPU | 0.703 | 0.520 | 11 / 485 ms | 2.3 | 1159 MB |
 
-What that means:
+### Recorded video
 
-- Live, the NPU wins outright. The bigger model on the NPU is more accurate than the small
-  model on the CPU (0.771 vs 0.756), keeps up with 30 fps on one core where the small model
-  needs eight and falls behind, and uses a third of the energy per frame.
-- With the NPU that fast, live keyframing only saves energy. A keyframe every 2nd frame cuts
-  energy by another 24% for 0.010 IoU.
-- For recorded video, keyframing on the NPU is the cheapest setup measured: 14.7 ms and
-  170 mJ per frame. That's 2.4x faster than the small model at slightly better IoU, and 2.8x
-  less energy than the same pipeline with the model on the CPU.
-- The average hides a split. Per clip, the NPU model is ahead on 19 of 36 and behind on 17
-  (median +0.005). Its lead comes from hard clips where the small model loses people
-  (`bike-packing` +0.28, `motocross-jump` +0.20); on easy clips the small model ties or wins
-  by 0.01 to 0.05. Table: [`docs/npu/per_clip.csv`](docs/npu/per_clip.csv).
+The pipeline can read ahead, so the NPU computes the next keyframe while the CPU propagates
+the frames before it ([`docs/npu/results.jsonl`](docs/npu/results.jsonl)). Inputs are 384x640.
 
-## Why it's useful
+| Recorded | IoU | p10 | ms / frame | CPU cores | Peak memory |
+|---|---|---|---|---|---|
+| YOLO11n every frame, CPU (PyTorch) | 0.756 | 0.605 | 35.9 | 8.7 | 1154 MB |
+| YOLO11m INT8 every 3rd frame + flow, CPU (serial, week 5) | 0.766 | 0.626 | 29.8 | 3.3 | 816 MB |
+| YOLO11m FP32 every 3rd frame + flow, iGPU (DirectML) | 0.766 | 0.629 | 24.5 | 2.1 | 1123 MB |
+| **YOLO11m INT8 every 3rd frame + flow, NPU** | **0.762** | **0.623** | **14.7** | **2.5** | **1199 MB** |
+| YOLO11m INT8 every 2nd frame + flow, NPU | 0.772 | 0.635 | 20.5 | 1.9 | 1200 MB |
+| YOLO11m INT8 every frame, NPU | 0.781 | 0.646 | 38.8 | 1.4 | 1194 MB |
 
-Most laptops sold now have an NPU that sits idle while video effects run on the CPU or GPU.
-These results show what moving segmentation onto it buys you:
+With the same look-ahead as the NPU rows, the CPU pipeline takes 27.2 ms per frame.
 
-- **A better model at the same speed.** The NPU runs a model with 8x the parameters at 28 ms
-  per frame, faster than the small model on the CPU, so you don't have to trade accuracy for
-  frame rate.
-- **The CPU stays free.** One core instead of eight, so the app that needs the mask (a video
-  call, an editor, a game) keeps the rest.
-- **Battery.** A third of the energy per frame live, and a sixth for recorded video with
-  keyframing. On battery the small model also slows down and falls behind a 30 fps camera;
-  the NPU doesn't.
-- **Fewer dropouts.** The gain is concentrated on hard frames where the small model loses the
-  person or object entirely, which is the failure people notice.
+### Energy
 
-Where that applies:
+Whole-laptop energy per frame on battery, above a 2-minute idle baseline (23.3 W), from
+HWiNFO sensor logs; mean ± spread of 3 runs in rotated order
+([`docs/energy`](docs/energy/README.md)).
 
-- **Video calls and streaming:** background blur and replacement, which need a person mask on
-  every camera frame, all day, on battery.
-- **Video editing:** masking people or objects in recorded footage, where keyframing on the
-  NPU is the fastest and cheapest setup measured (14.7 ms, 170 mJ per frame).
-- **AR effects and camera apps** on laptops and other devices with an NPU.
-- **Small, fast objects** like a ball in sports footage, where the small model misses it in
-  40% of frames.
+| On battery | IoU | Energy / frame | CPU package / frame | NPU power |
+|---|---|---|---|---|
+| YOLO11n every frame, CPU, live 30 fps | 0.756 | 1009 ± 70 mJ | 760 ± 103 mJ | 0.00 W |
+| **YOLO11m every frame, NPU, live 30 fps** | **0.771** | **326 ± 15 mJ** | **215 ± 3 mJ** | 1.10 W |
+| YOLO11m every 2nd frame + flow, NPU, live 30 fps | 0.761 | 249 ± 6 mJ | 133 ± 18 mJ | 0.74 W |
+| **YOLO11m every 3rd frame + flow, NPU, recorded** | **0.762** | **170 ± 16 mJ** | **122 ± 8 mJ** | 0.90 W |
+| YOLO11m every 3rd frame + flow, CPU, recorded | 0.766 | 480 ± 10 mJ | 389 ± 22 mJ | 0.00 W |
 
-The keyframe-plus-flow part works with any per-frame model, so the same pipeline applies to
-other segmentation targets on other NPUs. Only person and ball masks on one AMD laptop were
-measured here.
+On battery the small model slows from 35.9 to 63.6 ms per frame and falls further behind a 30
+fps camera; the NPU configurations barely change (recorded, every 3rd frame: 14.7 to 15.8 ms).
 
-## How it works
+### Per clip
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/per_clip_dark.png">
+  <img alt="Per-clip IoU difference between YOLO11m on the NPU and YOLO11n on the CPU for 36 DAVIS clips" src="docs/assets/per_clip_light.png">
+</picture>
+
+The averages hide a split. YOLO11m on the NPU beats the small model on **19 of 36 clips** and
+loses on 17; the median clip difference is +0.005. Its lead comes from a few hard clips where
+the small model loses people for many frames (`bike-packing` +0.284, `motocross-jump` +0.197,
+`motocross-bumps` +0.077). On most other clips the two are within 0.05 of each other, and on
+`crossing` the small model wins by 0.125 ([`docs/npu/per_clip.csv`](docs/npu/per_clip.csv)).
+
+### Summary
+
+- **Live:** YOLO11m on the NPU, every frame, is more accurate than the small model on the
+  CPU, keeps up with 30 fps on about one core, and uses a third of the energy per frame. With
+  the NPU this fast, live keyframing only saves energy: every 2nd frame cuts 24% more for
+  0.010 IoU.
+- **Recorded:** NPU keyframing every 3rd frame is 2.4x faster than the small model at slightly
+  higher IoU, and uses 2.8x less energy than the same pipeline with the model on the CPU.
+- **Where it matters:** the gain is concentrated in hard frames where the small model drops the
+  subject entirely. On DAVIS `soccerball` ([below](#limitations-and-failure-cases)), the small
+  model misses the ball in 19 of 48 frames.
+
+<details>
+<summary><b>Earlier results on a 4-core cloud CPU (weeks 1 to 5)</b></summary>
+
+<br>
+
+Before the NPU, every model ran on the CPU. Weeks 2 to 4 used the largest model (YOLO11x-seg,
+FP32) as the keyframe model and full-frame DIS flow; week 5 made the pipeline cheaper. Same 36
+clips, cost model checked against end-to-end runs ([`docs/lean`](docs/lean/README.md),
+[`docs/week2`](docs/week2/README.md)).
+
+| Cloud CPU, 4 cores | IoU | p10 | ms / frame (measured) | Peak memory |
+|---|---|---|---|---|
+| YOLO11x-seg every frame | 0.802 | 0.671 | 487 | 1475 MB |
+| Week 2: YOLO11x-seg every 4th frame + full-frame DIS medium | 0.770 | 0.626 | 160 | 1491 MB |
+| Week 5: YOLO11m-seg INT8 every 3rd frame + DIS ultrafast in the mask's box | 0.763 | 0.625 | 51 | 335 MB |
+| YOLO11n-seg every frame | 0.754 | 0.599 | 34 | 921 MB |
+
+On the cloud CPU, keyframing never beat simply running the small model on every frame. That is
+what motivated moving the keyframe model to the NPU.
+
+</details>
+
+## Method
+
+### Recorded video: look-ahead pipeline
 
 ```mermaid
 flowchart LR
-    F[frame t] --> K{keyframe?}
-    K -- "every Nth frame" --> M["YOLO11m-seg INT8<br/>on the NPU"]
-    K -- "other frames" --> D["DIS flow inside the<br/>mask's box, CPU"]
-    D --> W[warp the previous mask]
-    M --> O[mask for frame t]
-    W --> O
+    R["Reader thread<br/>decodes frames ahead"] -- "keyframe k+N,<br/>as soon as it is read" --> NPU["NPU worker<br/>YOLO11m-seg INT8, 384x640"]
+    R -- "frames k+1 to k+N-1" --> F["DIS flow inside the<br/>mask's grown box (CPU)"]
+    F --> W["warp the previous<br/>soft mask"]
+    W --> M["mask for each frame"]
+    NPU -- "keyframe mask; the loop waits<br/>only if it isn't back yet" --> M
+    M -. "previous mask" .-> F
 ```
 
-- **Keyframe model.** YOLO11m-seg exported to ONNX, quantized to INT8, run through ONNX
-  Runtime with AMD's VitisAI execution provider (via Windows ML). Two blocks stay in float
-  because the NPU gets them wrong in INT8 (below).
-- **In-between frames.** OpenCV DIS flow (ultrafast preset), computed only inside the mask's
-  grown bounding box, then the previous mask is warped along it (1.6 ms per frame on a
-  4-core cloud CPU).
-- **Recorded video:** the NPU computes the next keyframe while the CPU warps the frames
-  before it. **Live:** no look-ahead, so the pipeline waits for the NPU on keyframes.
+The NPU works on keyframe k+N while the CPU warps frames k+1 to k+N-1, so the steady-state cost
+per frame is max(NPU time / N, flow time) rather than their sum. Every mask is identical to the
+serial pipeline's, so accuracy can be scored from cached masks. The cost is latency: a mask is
+ready about N frames plus one model call after its frame, which is fine for files and not for
+a camera.
 
-Evaluation replays each strategy from cached masks through an oracle that counts every
-model, flow and warp call, then checks the cost model against end-to-end runs with the real
-models. Details in [`docs/method.md`](docs/method.md).
+### Live camera: blocking pipeline
 
-## What I learned
+```mermaid
+flowchart LR
+    C["camera frame t<br/>30 fps"] --> Q{"keyframe?<br/>every Nth frame;<br/>N=1: every frame"}
+    Q -- "yes" --> NPU["YOLO11m-seg INT8 on the NPU<br/>288x512, wait for the result"]
+    Q -- "no" --> F["DIS flow inside the<br/>mask's grown box (CPU)"]
+    F --> W["warp the previous mask"]
+    NPU --> M["mask for frame t"]
+    W --> M
+    M -. "previous mask" .-> F
+```
 
-1. **Warping beats reusing the last mask by a lot**, and chained frame-to-frame warping beats
-   one long warp. With a keyframe every 8th frame: 0.714 vs 0.530 IoU
-   ([week 2](docs/week2/README.md)).
-2. **On a CPU, keyframing first lost to just running the small model.** Good full-frame
-   optical flow cost as much as the small model (37 vs 34.5 ms), and the big model was only
-   14x slower than the small one ([week 2](docs/week2/README.md)).
-3. **Two changes fixed the cost side** ([week 5](docs/lean/README.md)): flow only inside the
-   mask's box (1.6 ms instead of 16.5 ms for full-frame DIS medium, at the same accuracy,
-   because flow errors far from the person can't drag the mask), and a mid-size INT8
-   keyframe model instead of the largest FP32 one.
-4. **The NPU changed the question.** Once the keyframe model fits in a 30 fps budget on the
-   NPU, running it on every live frame beats keyframing on accuracy
-   ([week 6](docs/npu/README.md)).
-5. **Late results can be caught up, but not for free.** Warping a 12-frame-late result
-   forward through buffered flows raises IoU from 0.28 to 0.42 (the low-latency scheme of Li
-   et al., CVPR 2018). Live on the NPU, catch-up warping still scored below the small model
-   (0.740 vs 0.756; [week 3](docs/week3/README.md), [week 6](docs/npu/README.md#live-camera)).
-6. **Learned add-ons didn't pay for themselves.** A refiner (+0.025 IoU at N=8 for +46 ms),
-   a learned keyframe trigger and a drift-based trigger all landed within noise of a fixed
-   every-N schedule ([week 4](docs/week4/README.md), [week 5](docs/lean/README.md)).
-7. **INT8 on the NPU needs checking layer by layer.** Plain INT8 scored 0.728 on the NPU vs
-   0.785 on the CPU. Comparing every block's output showed the attention block and the mask
-   upsample collapsing; keeping just those two in float brought it to 0.781
-   ([week 6](docs/npu/README.md#getting-the-npu-to-agree-with-the-cpu)).
-8. **Small, fast objects are where the bigger model matters most.** On DAVIS `soccerball` the
-   small model loses the ball in 19 of 48 frames (0.558 IoU). YOLO11m on the NPU scores 0.845,
-   and every 3rd frame with flow 0.767 ([video](docs/video/soccerball.mp4),
-   [week 4](docs/week4/README.md)).
+With no look-ahead, the loop waits for the NPU on keyframes. At 288x512 one NPU call takes
+about 28 ms end to end, inside the 33 ms frame budget, so N=1 (no flow at all) is the most
+accurate live setting. The alternative, a non-blocking catch-up pipeline that warps a late
+keyframe result forward through the buffered flows (Li et al., CVPR 2018), never waits but
+scored lower (last row of the live table).
 
-## Limits
+### Optical-flow mask propagation
 
-- Memory is a tie. The NPU process peaks at about 1.2 GB, the same as the small model
-  through PyTorch; the VitisAI runtime adds about 380 MB over the same pipeline on the CPU.
-- One laptop, one task (person masks on DAVIS), one battery session for energy. Idle draw was
-  high (23 W, screen on) and is subtracted; the spread across runs is in
-  [`docs/energy`](docs/energy/README.md).
-- The 14.7 ms recorded-video number reads keyframes ahead. Live, keyframing every 3rd frame
-  drops to 0.732 IoU, which is why the live winner is "NPU on every frame".
+Between keyframes the mask is carried forward with OpenCV's DIS optical flow (Kroeger et al.,
+ECCV 2016) in its ultrafast preset ([`keyframe_lab/lean.py`](keyframe_lab/lean.py)). For each
+frame:
 
-## Run it
+1. Take the bounding box of the previous mask, grown by 15% of its size plus 16 px.
+2. Compute backward flow from the current frame to the previous one, inside that box only.
+3. Remap the previous soft mask through the flow (bilinear) and threshold it at 0.5.
+
+Restricting flow to the box made it cheaper and slightly more accurate, because flow errors far
+from the person can no longer drag mask pixels around. With the box, DIS ultrafast at full
+resolution (1.6 ms per frame for flow and warp on the cloud CPU) matches full-frame DIS medium
+(16.5 ms) on accuracy. Warping frame to frame ("chained") beats one long warp from the keyframe
+at every spacing above 2, and both beat reusing the last mask: 0.714 vs 0.530 IoU with a
+keyframe every 8th frame ([`docs/week2`](docs/week2/README.md)).
+
+### Keyframe selection
+
+Keyframes are on a fixed schedule, every Nth frame. Adaptive triggers and a correction step
+were built and measured; none paid for itself:
+
+| Add-on | How it works | Result |
+|---|---|---|
+| Learned trigger (week 4) | Linear model predicts the warped mask's IoU from 6 cheap features; keyframe when it drops below a threshold | Within ±0.03 IoU of every-N at the same number of model calls, and needs a reverse flow every frame |
+| Drift trigger (week 5) | Photometric residual in the mask's edge band after warping | 0.774 IoU at 44% keyframes vs 0.774 at 33% for every-N |
+| Learned refiner (week 4) | 118k-parameter U-Net corrects the warped mask | +0.025 IoU at N=8 for +46 ms per frame |
+
+Details: [`docs/week4`](docs/week4/README.md), [`docs/lean`](docs/lean/README.md).
+
+### NPU acceleration
+
+YOLO11m-seg is exported to ONNX with a fixed input shape, quantized to INT8 (QDQ) with ONNX
+Runtime, and run through AMD's VitisAI execution provider, which Windows ML downloads and
+registers ([`keyframe_lab/winml_eps.py`](keyframe_lab/winml_eps.py),
+[`keyframe_lab/ort_seg.py`](keyframe_lab/ort_seg.py)). Letterboxing and mask decoding run in
+OpenCV and NumPy, with no PyTorch at run time.
+
+Plain INT8 lost accuracy on the NPU: 0.728 IoU vs 0.785 for the same file on the CPU.
+Comparing each block's output between CPU and NPU
+([`scripts/npu_layer_diff.py`](scripts/npu_layer_diff.py)) showed blocks 0 to 9 matching
+(correlation above 0.998), the C2PSA attention block collapsing (0.51) and the mask-prototype
+upsample garbling its output (0.10). Keeping just those two blocks in float, on the CPU, brought
+the NPU to 0.781 ([`docs/npu`](docs/npu/README.md#getting-the-npu-to-agree-with-the-cpu)).
+
+### Evaluation
+
+Each model runs once per clip and its masks and per-frame latency are cached. Strategies are
+replayed from the caches through an oracle that counts every model, flow and warp call, so a
+strategy can't under-report its cost. Timing claims are then checked with the real models end
+to end, one configuration per process. DAVIS doesn't name object classes, so a DAVIS object
+counts as a person if YOLO11x-seg covers more than half of it. Of the 53 DAVIS clips with
+people, 17 were dropped because more than 25% of the detected person pixels fall on people
+DAVIS didn't label (mostly crowds). Full protocol: [`docs/method.md`](docs/method.md);
+per-clip decisions: [`docs/week2/sequences.csv`](docs/week2/sequences.csv).
+
+## Engineering decisions and trade-offs
+
+| Decision | Why | What it costs |
+|---|---|---|
+| YOLO11m (22.4M parameters) as the keyframe model, not YOLO11x (62.1M) | On the CPU, INT8 m at a short keyframe spacing beat INT8 x at a longer one for the same compute between about 35 and 75 ms/frame, and m fits the NPU's frame budget | 0.786 vs 0.802 IoU when each runs on every frame (FP32, cloud CPU) |
+| INT8 with two blocks kept in float | Plain INT8 lost 0.057 IoU on the NPU | Those blocks run on the CPU on every keyframe |
+| 288x512 input for live, 384x640 for recorded | One NPU call drops from about 38 to 29 ms, under the 33 ms budget | 0.781 to 0.771 IoU on every frame |
+| Flow only inside the mask's grown box | At N=8, flow and warp went from 3.5 to 1.6 ms (ultrafast) and IoU went up slightly (0.709 to 0.714) | A person who appears outside the box is missing until the next keyframe |
+| DIS ultrafast at full resolution | With the box, it matches full-frame DIS medium at a tenth of the time | Downscaling the flow further saved little and cost 0.02 to 0.03 IoU, so it stays at full resolution |
+| Fixed every-N keyframe schedule | Learned and drift triggers didn't beat it | No early keyframe on a scene cut or sudden motion |
+| Blocking live pipeline instead of catch-up | 0.761 vs 0.703 IoU at 30 fps with N=2 | Latency follows the NPU call on keyframes (p95 34 ms) |
+| ONNX Runtime with OpenCV/NumPy pre- and post-processing, no PyTorch at run time | Less CPU work around each accelerator call | The VitisAI runtime adds about 380 MB, so memory ties the small model |
+
+## Limitations and failure cases
+
+- **The NPU model wins on 19 of 36 clips, not all of them.** On most clips the two models are
+  within 0.05; on `crossing` the small model is 0.125 ahead at 288x512 (0.058 at 384x640). The
+  average lead (0.771 vs 0.756) comes from a few hard clips.
+- **Memory is a tie.** The NPU process peaks at 1.15 to 1.2 GB, the same as the small model
+  through PyTorch. The VitisAI runtime and compiled model add about 380 MB over the same
+  pipeline on the CPU (816 MB).
+- **Look-ahead isn't available live.** The 14.7 ms recorded result reads keyframes ahead.
+  Live, keyframing every 3rd frame with catch-up warping scores 0.732 IoU at 24 fps, below the
+  small model.
+- **Occlusion breaks propagation.** A warped mask can't know the person went behind something,
+  and a person who enters after a keyframe is missing until the next one. With a keyframe every
+  8th frame, IoU on occlusion frames is 0.417 vs 0.708 on normal frames
+  ([`docs/week4`](docs/week4/README.md)).
+- **One laptop, one task.** Person masks (plus one soccer-ball clip) on DAVIS 2017, on one
+  Ryzen AI 7 350. Energy comes from one battery session; idle draw was high (23.3 W, screen
+  on) and is subtracted, and one run that started at 30% battery, where Windows Energy Saver
+  throttles, was dropped.
+- **No separate iGPU power sensor.** The Radeon 860M's power is inside the package figure.
+- **No NPU webcam demo yet.** The live numbers come from DAVIS clips paced at camera rate;
+  `scripts/live.py` (webcam) runs the week 3 CPU pipeline.
+
+Small, fast objects are the clearest case for the larger model. On DAVIS `soccerball` the small
+model misses the ball in 19 of 48 frames:
+
+![Soccer ball clip: the small model loses the ball, the NPU model keeps it](docs/video/soccerball.gif)
+
+<sub>`soccerball`, half speed. IoU: YOLO11n every frame 0.558, YOLO11m on the NPU every frame 0.845, every 3rd frame + flow 0.767 ([`soccerball.json`](docs/video/soccerball.json)).</sub>
+
+## Hardware requirements
+
+| Path | Hardware | Software |
+|---|---|---|
+| CPU (weeks 1 to 5, tests, video rendering) | Any x86-64 machine; the cloud results used 4 cores | Python 3.10+, Linux or Windows |
+| NPU | AMD Ryzen AI with an XDNA 2 NPU (tested: Ryzen AI 7 350) | Windows 11 24H2 or later, AMD NPU driver (tested: 32.0.20102), Windows App Runtime 1.8, Python 3.10 to 3.12 |
+| iGPU | A DirectML-capable GPU (tested: Radeon 860M) | Windows, `onnxruntime-directml` |
+
+Each benchmark process peaks at about 1.2 GB of RAM. No NVIDIA GPU is used anywhere.
+
+## Installation
 
 ```bash
+git clone https://github.com/anshiwang8/keyframe.git && cd keyframe
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev,accel]"
 pytest -q
 ```
 
-The headline NPU numbers, on a Ryzen AI laptop in the NPU venv from
-[`docs/laptop.md`](docs/laptop.md), with DAVIS in `data/DAVIS`:
+Model weights (Ultralytics release v8.3.0):
+
+```bash
+mkdir weights && cd weights
+curl -LO https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11x-seg.pt
+curl -LO https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11m-seg.pt
+curl -LO https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-seg.pt
+cd ..
+```
+
+Data: download [DAVIS-2017-trainval-480p.zip](https://data.vision.ee.ethz.ch/csergi/share/davis/DAVIS-2017-trainval-480p.zip)
+(about 800 MB) and unzip it so that `data/DAVIS/JPEGImages/480p/<clip>/` exists.
+
+NPU environment (Windows, separate venv): see
+[`docs/laptop.md`](docs/laptop.md#2b-npu-windows-ml-no-ryzen-ai-installer-needed). The first
+NPU session for a model compiles it, which takes minutes; later runs load the cache.
+
+## Usage
+
+Export the NPU model, then run it on the DAVIS clips at camera rate (in the NPU venv):
 
 ```powershell
 python scripts\export_onnx.py --models m --imgsz 288 512 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl
-python scripts\cache_davis.py data\DAVIS     # big-model masks pick which DAVIS objects are people
+python scripts\cache_davis.py data\DAVIS          # YOLO11x masks pick which DAVIS objects are people
 python scripts\run_npu_async.py data\DAVIS --spec '{"mode":"sync","pace_fps":30,"heavy":"weights/yolo11m-seg_288x512_int8_npu.onnx","device":"npu","n":1}'
 ```
 
-The webcam demo from week 3 (CPU, three panels with live graphs) is `python scripts/live.py`.
-DAVIS download, model weights and the commands behind every table are in
-[`docs/reproduce.md`](docs/reproduce.md).
+Recorded-video keyframing on the NPU, every 3rd frame:
 
-## Write-up by stage
+```powershell
+python scripts\export_onnx.py --models m --imgsz 384 640 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl
+python scripts\run_npu_async.py data\DAVIS --spec '{"mode":"async","heavy":"weights/yolo11m-seg_384x640_int8_npu.onnx","device":"npu","n":3}'
+```
 
-| Stage | What it tested | Notes |
-|---|---|---|
-| Week 1 | Pipeline, caching, one test video | [`docs/week1`](docs/week1/README.md) |
-| Week 2 | Flow warping vs reusing masks vs the small model, 36 DAVIS clips | [`docs/week2`](docs/week2/README.md) |
-| Week 3 | Late keyframe results and catch-up warping; live demo | [`docs/week3`](docs/week3/README.md) |
-| Week 4 | Learned refiner, learned keyframe trigger, failure analysis | [`docs/week4`](docs/week4/README.md) |
-| Week 5 | Cheaper flow and keyframe model on the CPU | [`docs/lean`](docs/lean/README.md) |
-| Week 6 | Keyframe model on the NPU, live camera | [`docs/npu`](docs/npu/README.md) |
-| Week 6 | Energy per frame on battery | [`docs/energy`](docs/energy/README.md) |
-| | End-to-end timing and memory on the cloud CPU | [`docs/bench`](docs/bench/README.md) |
-| | How the videos are rendered | [`docs/video`](docs/video/README.md) |
+Each run appends one JSON line (IoU, p10, ms/frame, latency, CPU cores, peak memory) to
+`runs/npu_async/results.jsonl`. Other spec fields: `"mode":"tiny"` for the small-model
+baseline, `"device":"cpu"` or `"dml"`, `"causal":true` for the catch-up variant.
 
-Weeks 1 to 5 ran on a 4-core cloud CPU, week 6 on the laptop, so compare rows within a
-table, not across stages.
+Webcam demo (CPU, week 3 pipeline, three panels with live graphs):
 
-## Repo layout
+```bash
+python scripts/live.py                              # people
+python scripts/live.py --target cup                 # person, ball, cup, bottle, dog, cat, car
+```
+
+## Reproducing the results
+
+| Result | Commands |
+|---|---|
+| Live and recorded tables | [`docs/npu/README.md`](docs/npu/README.md#reproduce) |
+| Energy table | [`docs/energy/README.md`](docs/energy/README.md) (HWiNFO logging, on battery) |
+| Per-clip table and charts | `python scripts/per_clip.py data/DAVIS`, then `python scripts/readme_charts.py` |
+| README videos | [`docs/video/README.md`](docs/video/README.md) |
+| Cloud CPU results (weeks 1 to 5) | [`docs/reproduce.md`](docs/reproduce.md) |
+
+Run benchmarks one at a time on an idle machine; concurrent runs share cores, memory bandwidth
+and the power budget, and skew each other. Keep the laptop lid open during NPU runs, since
+Modern Standby suspends them.
+
+## Repository layout
 
 ```
-keyframe_lab/    the library: models, flow, strategies, caches, evaluation, NPU pipeline
-scripts/         one script per experiment, plus the renderer and benchmarks
+keyframe_lab/    library: models, DIS flow and warping, strategies, caches, evaluation,
+                 ONNX Runtime segmenter (CPU / DirectML / VitisAI), NPU pipeline
+scripts/         one script per experiment, benchmarks, video renderer, charts
 docs/            write-up per stage, with the CSV/JSON behind every table and chart
-models/          trained refiner weights (week 4 and 5)
+models/          trained refiner weights (weeks 4 and 5)
 tests/           pytest suite
 ```
 
 Every module and script, one line each: [code map](docs/reproduce.md#code-map).
 
-## Prior art
+## Documentation
 
-- Deep Feature Flow, Zhu et al., CVPR 2017: keyframe features propagated by flow.
-- Low-Latency Video Semantic Segmentation, Li et al., CVPR 2018: the late-keyframe catch-up
-  scheme used in week 3.
-- DVSNet, Xu et al., CVPR 2018, and Accel, Jain et al., CVPR 2019: adaptive keyframes and
-  correcting propagated results.
-- DIS optical flow, Kroeger et al., ECCV 2016 (OpenCV).
-- Forward-backward consistency, Sundaram et al., ECCV 2010.
-- DAVIS 2017, Pont-Tuset et al. YOLO11-seg, Ultralytics.
+| Stage | Question | Write-up |
+|---|---|---|
+| Week 1 | Does the pipeline work on one video? | [`docs/week1`](docs/week1/README.md) |
+| Week 2 | Does flow warping beat reusing masks, and the small model? | [`docs/week2`](docs/week2/README.md) |
+| Week 3 | What happens when keyframe results arrive late? | [`docs/week3`](docs/week3/README.md) |
+| Week 4 | Do a learned refiner and keyframe trigger help? Where does it fail? | [`docs/week4`](docs/week4/README.md) |
+| Week 5 | How cheap can flow and the keyframe model get on a CPU? | [`docs/lean`](docs/lean/README.md) |
+| Week 6 | What changes with the keyframe model on the NPU, recorded and live? | [`docs/npu`](docs/npu/README.md) |
+| Week 6 | How much energy per frame, on battery? | [`docs/energy`](docs/energy/README.md) |
+| | Evaluation protocol and assumptions | [`docs/method.md`](docs/method.md) |
+| | Timing and memory on the cloud CPU | [`docs/bench`](docs/bench/README.md) |
+| | iGPU and NPU setup on Windows | [`docs/laptop.md`](docs/laptop.md) |
+
+Weeks 1 to 5 ran on a 4-core cloud CPU and week 6 on the laptop, so compare rows within a
+table, not across stages.
+
+## References
+
+- X. Zhu, Y. Xiong, J. Dai, L. Yuan, Y. Wei. Deep Feature Flow for Video Recognition. CVPR 2017.
+- Y. Li, J. Shi, D. Lin. Low-Latency Video Semantic Segmentation. CVPR 2018.
+- Y.-S. Xu, T.-J. Fu, H.-K. Yang, C.-Y. Lee. Dynamic Video Segmentation Network. CVPR 2018.
+- S. Jain, X. Wang, J. E. Gonzalez. Accel: A Corrective Fusion Network for Efficient Semantic Segmentation on Video. CVPR 2019.
+- T. Kroeger, R. Timofte, D. Dai, L. Van Gool. Fast Optical Flow using Dense Inverse Search. ECCV 2016.
+- N. Sundaram, T. Brox, K. Keutzer. Dense Point Trajectories by GPU-Accelerated Large Displacement Optical Flow. ECCV 2010.
+- J. Pont-Tuset, F. Perazzi, S. Caelles, P. Arbeláez, A. Sorkine-Hornung, L. Van Gool. The 2017 DAVIS Challenge on Video Object Segmentation. arXiv:1704.00675, 2017.
+- G. Jocher, J. Qiu. Ultralytics YOLO11. 2024. [github.com/ultralytics/ultralytics](https://github.com/ultralytics/ultralytics)
+
+## License
+
+AGPL-3.0, see [`LICENSE`](LICENSE). The project depends on Ultralytics YOLO11, which is
+AGPL-3.0, and uses its pretrained weights. Its other dependencies (ONNX Runtime, ONNX, OpenCV,
+NumPy, PyTorch, pandas, Matplotlib, Pillow, psutil) use permissive licenses that are compatible
+with AGPL-3.0. The AMD NPU driver and VitisAI execution provider are installed through Windows
+and are not distributed here. DAVIS frames appear in the rendered videos and figures under
+`docs/`; please cite the DAVIS 2017 paper (above) if you use the data.
