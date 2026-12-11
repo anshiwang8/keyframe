@@ -136,7 +136,7 @@ def main():
         pipe.wait_ms.clear()
 
     proc = psutil.Process()
-    ious, wall, nframes, lags, steps, lat_ms, windows = [], 0.0, 0, [], [], [], []
+    ious, wall, nframes, lags, steps, lat_ms, windows, per_clip = [], 0.0, 0, [], [], [], [], {}
     cpu0 = sum(proc.cpu_times()[:2])
     for s in seqs:
         frames = load_frames(str(jpeg_dir(a.davis_root, s)))
@@ -157,12 +157,14 @@ def main():
         windows.append([e0, time.time()])
         nframes += len(frames)
         assert len(outs) == len(frames), (s, len(outs), len(frames))
-        ious += [iou(m, g) for m, g in zip(outs, gt) if g.any()]
-        print(f"{s}: {np.mean([iou(m, g) for m, g in zip(outs, gt) if g.any()]):.3f}", file=sys.stderr, flush=True)
+        clip = [iou(m, g) for m, g in zip(outs, gt) if g.any()]
+        ious += clip
+        per_clip[s] = float(np.mean(clip))
+        print(f"{s}: {per_clip[s]:.3f}", file=sys.stderr, flush=True)
     cpu_s = sum(proc.cpu_times()[:2]) - cpu0
     res = {**spec, "ms_per_frame": wall * 1e3 / nframes, "fps": nframes / wall, "iou_davis": float(np.mean(ious)),
            "p10_iou_davis": float(np.quantile(ious, 0.1)), "frames": nframes, "scored_frames": len(ious),
-           "peak_ws_mb": peak_mb(), "cpu_cores_busy": cpu_s / wall, "load_s": load_s, "threads": a.threads,
+           "peak_ws_mb": peak_mb(), "per_clip_iou": per_clip, "cpu_cores_busy": cpu_s / wall, "load_s": load_s, "threads": a.threads,
            "machine": platform.processor(), "python": platform.python_version()}
     if getattr(model, "providers", None):
         res["providers"] = model.providers
