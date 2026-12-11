@@ -1,8 +1,8 @@
 {
  "panels": [
-  "tiny label='YOLO11n every frame (CPU)' short='Small (CPU)' mj=1009",
-  "heavy cache=yolo11m-seg_288x512_int8_npu@npu key_ms=28 label='YOLO11m on NPU, every frame (live)' short='NPU every frame' mj=326",
-  "keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True cache=yolo11m-seg_384x640_int8_npu@npu key_ms=41.6 cheap_ms=5.5 label='YOLO11m on NPU every 3rd + flow (recorded)' short='NPU every 3rd' mj=170"
+  "tiny label='YOLO11n every frame (CPU)' short='Small (CPU)' mj=977",
+  "heavy cache=yolo11m-seg_288x512_int8_npu@npu key_ms=33 label='YOLO11m on NPU, every frame (live)' short='NPU every frame' mj=309",
+  "keyframe_lab.eff:EffChained n=3 snap=0.001 snap_r=8 snap_key=True refiner_path='models/refiner_lite_m288snap.pt' cache=yolo11m-seg_288x512_int8_npu@npu key_ms=33 cheap_ms=4.3 label='YOLO11m on NPU every 3rd + flow + snap + refiner (live)' short='NPU every 3rd + snap' mj=234"
  ],
  "clips": [
   {
@@ -14,26 +14,26 @@
      "small": 35.9
     },
     "max_frame_ms": 35.9,
-    "mj_per_frame": 1009.0
+    "mj_per_frame": 977.0
    },
    "YOLO11m on NPU, every frame (live)": {
     "mean_iou": 0.709,
-    "ms_per_frame": 28.0,
+    "ms_per_frame": 33.0,
     "ms_per_frame_by_call": {
-     "keyframe": 28.0
+     "keyframe": 33.0
     },
-    "max_frame_ms": 28.0,
-    "mj_per_frame": 326.0
+    "max_frame_ms": 33.0,
+    "mj_per_frame": 309.0
    },
-   "YOLO11m on NPU every 3rd + flow (recorded)": {
-    "mean_iou": 0.678,
-    "ms_per_frame": 18.1,
+   "YOLO11m on NPU every 3rd + flow + snap + refiner (live)": {
+    "mean_iou": 0.636,
+    "ms_per_frame": 14.3,
     "ms_per_frame_by_call": {
-     "keyframe": 14.6,
-     "flow+warp": 3.6
+     "keyframe": 11.6,
+     "flow+warp": 2.8
     },
-    "max_frame_ms": 41.6,
-    "mj_per_frame": 170.0
+    "max_frame_ms": 33.0,
+    "mj_per_frame": 234.0
    }
   },
   {
@@ -45,26 +45,26 @@
      "small": 35.9
     },
     "max_frame_ms": 35.9,
-    "mj_per_frame": 1009.0
+    "mj_per_frame": 977.0
    },
    "YOLO11m on NPU, every frame (live)": {
     "mean_iou": 0.853,
-    "ms_per_frame": 28.0,
+    "ms_per_frame": 33.0,
     "ms_per_frame_by_call": {
-     "keyframe": 28.0
+     "keyframe": 33.0
     },
-    "max_frame_ms": 28.0,
-    "mj_per_frame": 326.0
+    "max_frame_ms": 33.0,
+    "mj_per_frame": 309.0
    },
-   "YOLO11m on NPU every 3rd + flow (recorded)": {
-    "mean_iou": 0.808,
-    "ms_per_frame": 17.8,
+   "YOLO11m on NPU every 3rd + flow + snap + refiner (live)": {
+    "mean_iou": 0.857,
+    "ms_per_frame": 14.1,
     "ms_per_frame_by_call": {
-     "keyframe": 14.1,
-     "flow+warp": 3.6
+     "keyframe": 11.2,
+     "flow+warp": 2.8
     },
-    "max_frame_ms": 41.6,
-    "mj_per_frame": 170.0
+    "max_frame_ms": 33.0,
+    "mj_per_frame": 234.0
    }
   },
   {
@@ -76,26 +76,26 @@
      "small": 35.9
     },
     "max_frame_ms": 35.9,
-    "mj_per_frame": 1009.0
+    "mj_per_frame": 977.0
    },
    "YOLO11m on NPU, every frame (live)": {
     "mean_iou": 0.695,
-    "ms_per_frame": 28.0,
+    "ms_per_frame": 33.0,
     "ms_per_frame_by_call": {
-     "keyframe": 28.0
+     "keyframe": 33.0
     },
-    "max_frame_ms": 28.0,
-    "mj_per_frame": 326.0
+    "max_frame_ms": 33.0,
+    "mj_per_frame": 309.0
    },
-   "YOLO11m on NPU every 3rd + flow (recorded)": {
-    "mean_iou": 0.695,
-    "ms_per_frame": 17.5,
+   "YOLO11m on NPU every 3rd + flow + snap + refiner (live)": {
+    "mean_iou": 0.69,
+    "ms_per_frame": 13.9,
     "ms_per_frame_by_call": {
-     "keyframe": 13.9,
-     "flow+warp": 3.7
+     "keyframe": 11.0,
+     "flow+warp": 2.9
     },
-    "max_frame_ms": 41.6,
-    "mj_per_frame": 170.0
+    "max_frame_ms": 33.0,
+    "mj_per_frame": 234.0
    }
   },
   {
@@ -107,26 +107,26 @@
      "small": 35.9
     },
     "max_frame_ms": 35.9,
-    "mj_per_frame": 1009.0
+    "mj_per_frame": 977.0
    },
    "YOLO11m on NPU, every frame (live)": {
     "mean_iou": 0.808,
-    "ms_per_frame": 28.0,
+    "ms_per_frame": 33.0,
     "ms_per_frame_by_call": {
-     "keyframe": 28.0
+     "keyframe": 33.0
     },
-    "max_frame_ms": 28.0,
-    "mj_per_frame": 326.0
+    "max_frame_ms": 33.0,
+    "mj_per_frame": 309.0
    },
-   "YOLO11m on NPU every 3rd + flow (recorded)": {
-    "mean_iou": 0.778,
-    "ms_per_frame": 17.9,
+   "YOLO11m on NPU every 3rd + flow + snap + refiner (live)": {
+    "mean_iou": 0.822,
+    "ms_per_frame": 14.1,
     "ms_per_frame_by_call": {
-     "keyframe": 14.3,
-     "flow+warp": 3.6
+     "keyframe": 11.3,
+     "flow+warp": 2.8
     },
-    "max_frame_ms": 41.6,
-    "mj_per_frame": 170.0
+    "max_frame_ms": 33.0,
+    "mj_per_frame": 234.0
    }
   }
  ]

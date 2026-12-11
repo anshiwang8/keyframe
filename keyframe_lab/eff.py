@@ -1,0 +1,357 @@
+"""Efficiency sweep (week 7): every cheap-path idea for the keyframe pipeline in one strategy.
+
+`EffChained` is `lean.LeanChained` (big model every N frames, chained DIS warp inside the mask's
+box in between) with each idea as a switch, so every variant runs through the same code and is
+timed the same way. Nothing here uses the small model.
+
+Flow quality
+- `vr`: force DIS variational refinement on (iterations) or off (0); None keeps the preset's.
+- `fb`: forward-backward consistency. A second DIS call (prev -> cur) gives a per-pixel
+  confidence; low-confidence flow is replaced by a confidence-weighted blur of its neighbours
+  before warping, so occlusion edges stop smearing the mask.
+- `snap`: guided filter (He et al. 2010) on the warped soft mask with the grey frame as guide,
+  pulling the mask edge back onto image edges. Box filters only, ~1 ms in the box.
+
+Cheaper in-between frames
+- `gate`: motion gate. Keep an anchor frame (the last one flow was computed against); if the
+  mean abs grey difference between the current frame and the anchor inside the box (at 1/4
+  res) is below `gate`, reuse the mask and skip flow entirely. Slow drift still accumulates
+  against the anchor, so it is caught once it adds up.
+- `scale` < 1: DIS on a downscaled crop (existing lever). `ocl`: DIS through OpenCL (iGPU).
+
+Adaptive keyframe spacing (`trigger`, `tau`, `n` = max gap, `min_gap`)
+- "fb": mean flow inconsistency (1 - confidence) in the mask's edge band (needs `fb`).
+- "resid": photometric residual in the edge band (week 5's drift check).
+- "motion": accumulated mean |flow| inside the mask since the keyframe, in pixels.
+- "area": relative change in mask area since the keyframe.
+
+Drone ego-motion (`ego`): pre-warp the previous frame with a rotation homography before DIS, so
+flow only has to explain the subject's own motion.
+- "gyro": the homography comes from `oracle.homs[t]` (noisy gyro, see scripts/ego.py).
+- "klt": KLT corners outside the person's box + RANSAC homography, from the frames alone.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+import cv2
+import numpy as np
+
+from .flow import PRESETS
+from .lean import roi_box
+
+_K5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+
+
+def guided_filter(guide: np.ndarray, p: np.ndarray, r: int = 4, eps: float = 1e-3) -> np.ndarray:
+    """Grey guided filter. guide in [0, 1] float32, p soft mask float32."""
+    k = (2 * r + 1, 2 * r + 1)
+    box = lambda x: cv2.boxFilter(x, -1, k, borderType=cv2.BORDER_REFLECT)  # noqa: E731
+    mi, mp = box(guide), box(p)
+    cov = box(guide * p) - mi * mp
+    var = box(guide * guide) - mi * mi
+    a = cov / (var + eps)
+    b = mp - a * mi
+    return np.clip(box(a) * guide + box(b), 0, 1)
+
+
+class Dis:
+    """DIS on a crop pair, at `scale`, optional variational refinement override and OpenCL."""
+
+    def __init__(self, preset="ultrafast", scale=1.0, vr=None, ocl=False):
+        self.scale, self.ocl = scale, ocl
+        self._dis = cv2.DISOpticalFlow_create(PRESETS[preset])
+        if vr is not None:
+            self._dis.setVariationalRefinementIterations(int(vr))
+
+    def __call__(self, dst, src):
+        h, w = dst.shape
+        s = self.scale
+        if s != 1:
+            sw, sh = max(16, int(round(w * s))), max(16, int(round(h * s)))
+            dst = cv2.resize(dst, (sw, sh), interpolation=cv2.INTER_AREA)
+            src = cv2.resize(src, (sw, sh), interpolation=cv2.INTER_AREA)
+        else:
+            sw, sh = w, h
+        if self.ocl:
+            f = self._dis.calc(cv2.UMat(np.ascontiguousarray(dst)), cv2.UMat(np.ascontiguousarray(src)), None).get()
+        else:
+            f = self._dis.calc(np.ascontiguousarray(dst), np.ascontiguousarray(src), None)
+        if s != 1:
+            f = cv2.resize(f, (w, h), interpolation=cv2.INTER_LINEAR)
+            f[..., 0] *= w / sw
+            f[..., 1] *= h / sh
+        return f
+
+
+def _apply_h(H, x, y):
+    d = H[2, 0] * x + H[2, 1] * y + H[2, 2]
+    return (H[0, 0] * x + H[0, 1] * y + H[0, 2]) / d, (H[1, 0] * x + H[1, 1] * y + H[1, 2]) / d
+
+
+def klt_homography(prev_g, g, exclude=None, max_pts=200):
+    """Homography mapping prev -> cur from KLT tracks outside `exclude` (y0, y1, x0, x1)."""
+    m = np.full(prev_g.shape, 255, np.uint8)
+    if exclude is not None:
+        y0, y1, x0, x1 = exclude
+        m[y0:y1, x0:x1] = 0
+    p0 = cv2.goodFeaturesToTrack(prev_g, max_pts, 0.01, 12, mask=m, blockSize=7)
+    if p0 is None or len(p0) < 8:
+        return np.eye(3)
+    p1, st, _ = cv2.calcOpticalFlowPyrLK(prev_g, g, p0, None, winSize=(21, 21), maxLevel=3)
+    ok = st.ravel() == 1
+    if ok.sum() < 8:
+        return np.eye(3)
+    H, _ = cv2.findHomography(p0[ok], p1[ok], cv2.RANSAC, 3.0)
+    if H is None:
+        return np.eye(3)
+    h, w = prev_g.shape  # reject degenerate fits: no corner may move more than a third of the frame
+    xs, ys = _apply_h(H, np.array([0, w, 0, w], float), np.array([0, 0, h, h], float))
+    if not np.all(np.isfinite(xs)) or np.abs(xs - [0, w, 0, w]).max() > w / 3 or np.abs(ys - [0, 0, h, h]).max() > h / 3:
+        return np.eye(3)
+    return H
+
+
+@dataclass
+class EffChained:
+    n: int = 2
+    preset: str = "ultrafast"
+    scale: float = 1.0
+    roi: bool = True
+    vr: int | None = None
+    fb: bool = False
+    snap: float | None = None
+    snap_r: int = 4
+    snap_key: bool = False  # also snap the keyframe model's own mask (upsampled from 288x512)
+    gate: float | None = None
+    ocl: bool = False
+    trigger: str | None = None
+    tau: float = 0.0
+    min_gap: int = 1
+    ego: str | None = None
+    refiner: object = None  # RefinerLite on the output (the chain itself stays unrefined)
+    refiner_tag: str = ""
+    refiner_path: str | None = None  # load a RefinerLite (ONNX Runtime, CPU) by path, e.g. for render_video specs
+    label: str = ""
+    name: str = "eff"
+    _grid: tuple = field(default=None, repr=False)
+
+    @property
+    def params(self):
+        return {"N": self.n, "label": self.label or self.auto_label()}
+
+    def auto_label(self):
+        s = f"{self.preset}@{self.scale:g}" + ("+roi" if self.roi else "")
+        for k in ("vr", "snap", "gate", "ego"):
+            v = getattr(self, k)
+            if v is not None:
+                s += f" {k}={v}"
+        if self.snap is not None and self.snap_r != 4:
+            s += f" r={self.snap_r}"
+        if self.snap_key:
+            s += " snapkey"
+        if self.fb:
+            s += " fb"
+        if self.ocl:
+            s += " ocl"
+        if self.refiner is not None:
+            s += f" refiner={self.refiner_tag}"
+        if self.trigger:
+            s += f" trig={self.trigger}>{self.tau:g}"
+        return s + f" N={self.n}"
+
+    def _grids(self, h, w):
+        if self._grid is None or self._grid[0].shape != (h, w):
+            self._grid = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+        return self._grid
+
+    # ------------------------------------------------------------------ one warp step
+    def _step(self, soft, g, anchor_g, H=None):
+        """Warp `soft` (on the anchor frame) to the current frame `g`. H: homography mapping
+        anchor -> current pixel coords (ego pre-warp), or None. Returns (soft, stats)."""
+        h, w = g.shape
+        st = {"fb_err": np.nan, "resid": np.nan, "motion": 0.0}
+        if self.roi:
+            box = roi_box(soft > 0.5, 0.15, 16)
+            if box is None:
+                return np.zeros_like(soft), st
+            if H is not None:  # the box lives on the anchor: move its corners to the current frame
+                y0, y1, x0, x1 = box
+                xs, ys = _apply_h(H, np.array([x0, x1, x0, x1], float), np.array([y0, y0, y1, y1], float))
+                y0, y1 = max(0, int(ys.min())), min(h, int(np.ceil(ys.max())))
+                x0, x1 = max(0, int(xs.min())), min(w, int(np.ceil(xs.max())))
+                if y1 - y0 < 32 or x1 - x0 < 32:  # DIS needs a few patches; also guards bad homographies
+                    return np.zeros_like(soft), st
+                box = (y0, y1, x0, x1)
+        else:
+            box = (0, h, 0, w)
+        y0, y1, x0, x1 = box
+        gx, gy = self._grids(h, w)
+        cx, cy = gx[y0:y1, x0:x1], gy[y0:y1, x0:x1]
+        cur = g[y0:y1, x0:x1]
+        if H is not None:  # anchor frame resampled into current coords, inside the box
+            Hi = np.linalg.inv(H)
+            ax, ay = _apply_h(Hi, cx, cy)
+            ax, ay = ax.astype(np.float32), ay.astype(np.float32)
+            src = cv2.remap(anchor_g, ax, ay, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        else:
+            src = anchor_g[y0:y1, x0:x1]
+        f = self.flow(cur, src)
+        if self.fb:
+            fwd = self.flow(src, cur)
+            back = cv2.remap(fwd, cx - x0 + f[..., 0], cy - y0 + f[..., 1], cv2.INTER_LINEAR,
+                             borderMode=cv2.BORDER_REPLICATE)
+            r2 = ((f + back) ** 2).sum(-1)
+            tol = 0.01 * ((f ** 2).sum(-1) + (back ** 2).sum(-1)) + 0.5
+            c = np.exp(-r2 / tol).astype(np.float32)
+            k = (15, 15)
+            den = cv2.blur(c, k) + 1e-3
+            fs = np.dstack([cv2.blur(c * f[..., 0], k) / den, cv2.blur(c * f[..., 1], k) / den])
+            f = c[..., None] * f + (1 - c[..., None]) * fs
+        mx, my = cx + f[..., 0], cy + f[..., 1]
+        if H is not None:
+            mx, my = _apply_h(Hi, mx, my)
+            mx, my = mx.astype(np.float32), my.astype(np.float32)
+        crop = cv2.remap(soft, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        if self.snap is not None:
+            crop = guided_filter(cur.astype(np.float32) / 255, crop, self.snap_r, self.snap)
+        m = crop > 0.5
+        if self.trigger in ("fb", "resid"):
+            mu = m.astype(np.uint8)
+            band = cv2.dilate(mu, _K5, iterations=2) > cv2.erode(mu, _K5, iterations=2)
+            if band.any():
+                if self.trigger == "fb":
+                    st["fb_err"] = float(1 - c[band].mean())
+                else:
+                    pw = cv2.remap(anchor_g, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                    st["resid"] = float(np.abs(pw.astype(np.int16) - cur)[band].mean())
+        if self.trigger == "motion" and m.any():
+            st["motion"] = float(np.hypot(f[..., 0], f[..., 1])[m].mean())
+        out = np.zeros_like(soft)
+        out[y0:y1, x0:x1] = crop
+        return out, st
+
+    def _snap_full(self, soft, g):
+        box = roi_box(soft > 0.5, 0.15, 16)
+        if box is None:
+            return soft
+        y0, y1, x0, x1 = box
+        out = np.zeros_like(soft)
+        out[y0:y1, x0:x1] = guided_filter(g[y0:y1, x0:x1].astype(np.float32) / 255, soft[y0:y1, x0:x1],
+                                          self.snap_r, self.snap)
+        return out
+
+    def _moved(self, soft, g, anchor_g):
+        box = roi_box(soft > 0.5, 0.15, 16)
+        if box is None:
+            return 0.0
+        y0, y1, x0, x1 = box
+        a = g[y0:y1:4, x0:x1:4]
+        b = anchor_g[y0:y1:4, x0:x1:4]
+        return float(cv2.absdiff(a, b).mean())
+
+    # ------------------------------------------------------------------ strategy loop
+    def run(self, oracle):
+        self.flow = Dis(self.preset, self.scale, self.vr, self.ocl)
+        if self.refiner_path and self.refiner is None:
+            from .refiner_lite import RefinerLite
+
+            self.refiner = RefinerLite.load(self.refiner_path, onnx=True)
+            self.refiner_tag = self.refiner_tag or self.refiner_path
+        homs = getattr(oracle, "homs", None)
+        soft = anchor_g = prev_g = None
+        H_acc = np.eye(3)  # anchor -> previous frame
+        k = 0
+        motion_acc = 0.0
+        area0 = 1.0
+        for t in range(oracle.num_frames):
+            frame = oracle.frame(t)
+            t0 = time.perf_counter()
+            g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            fire = t == 0 or t - k >= self.n
+            flowed = False
+            sig = np.nan
+            if not fire:
+                H = None
+                if self.ego == "gyro":
+                    H = homs[t] @ H_acc
+                elif self.ego == "klt":
+                    box = roi_box(soft > 0.5, 0.15, 16)
+                    H = klt_homography(prev_g, g, box) @ H_acc
+                if self.gate is not None and self._moved(soft, g, anchor_g) < self.gate and H is None:
+                    pass  # reuse the mask; anchor stays, so slow drift keeps adding up against it
+                else:
+                    soft, st = self._step(soft, g, anchor_g, H)
+                    anchor_g, H_acc, flowed = g, np.eye(3), True
+                    oracle.counts.flow += 1 + int(self.fb)
+                    oracle.counts.warp += 1
+                    motion_acc += st["motion"]
+                    if self.trigger == "fb":
+                        sig = st["fb_err"]
+                    elif self.trigger == "resid":
+                        sig = st["resid"]
+                if H is not None and not flowed:
+                    H_acc = H
+                if self.trigger == "motion":
+                    sig = motion_acc
+                elif self.trigger == "area":
+                    sig = abs(float((soft > 0.5).sum()) / area0 - 1)
+                if self.trigger and t - k >= self.min_gap and sig > self.tau:
+                    fire = True
+            cheap_ms = (time.perf_counter() - t0) * 1e3
+            if fire:
+                k = t
+                soft = oracle.heavy(t).astype(np.float32)
+                if self.snap_key:
+                    t1 = time.perf_counter()
+                    soft = self._snap_full(soft, g)
+                    cheap_ms += (time.perf_counter() - t1) * 1e3  # billed, though keyframe cheap_ms isn't pooled
+                anchor_g, H_acc, motion_acc = g, np.eye(3), 0.0
+                area0 = max(1.0, float((soft > 0.5).sum()))
+            out = soft
+            if self.refiner is not None and not fire:
+                t1 = time.perf_counter()
+                out = self.refiner(frame, soft)
+                cheap_ms += (time.perf_counter() - t1) * 1e3
+                oracle.counts.refine += 1
+            prev_g = g
+            yield out > 0.5, {"keyframe": fire, "since_key": t - k, "cheap_ms": cheap_ms, "flowed": flowed,
+                               "sig": sig}
+
+
+class EffPipeline:
+    """Frame-in, mask-out version of EffChained with the real keyframe model, for wall-clock,
+    CPU and energy runs (scripts/run_npu_async.py mode "eff"). Supports the levers that survived
+    the sweep: n, flow preset/scale, guided-filter snap (chain and keyframes), motion gate, and
+    an optional refiner (any callable (frame, soft) -> soft, e.g. RefinerLite on the NPU)."""
+
+    def __init__(self, heavy, cfg: EffChained, refiner=None):
+        self.heavy, self.cfg, self.refiner = heavy, cfg, refiner
+        cfg.flow = Dis(cfg.preset, cfg.scale, cfg.vr, cfg.ocl)
+        self.reset()
+
+    def reset(self):
+        self.t, self.k, self.soft, self.anchor_g = -1, 0, None, None
+
+    def step(self, frame):
+        t0 = time.perf_counter()
+        c = self.cfg
+        self.t += 1
+        g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        fire = self.t == 0 or self.t - self.k >= c.n
+        if not fire:
+            if c.gate is None or c._moved(self.soft, g, self.anchor_g) >= c.gate:
+                self.soft = c._step(self.soft, g, self.anchor_g)[0]
+                self.anchor_g = g
+            out = self.soft
+            if self.refiner is not None:
+                out = self.refiner(frame, self.soft)
+        else:
+            self.k = self.t
+            self.soft = self.heavy(frame).mask.astype(np.float32)
+            if c.snap_key:
+                self.soft = c._snap_full(self.soft, g)
+            self.anchor_g = g
+            out = self.soft
+        return out > 0.5, {"ms": (time.perf_counter() - t0) * 1e3, "keyframe": fire}
