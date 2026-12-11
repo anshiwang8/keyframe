@@ -11,6 +11,11 @@ energy, for each strategy run with the real models (no caches).
     python scripts/bench_pipeline.py e2e <clip> --seconds 60 --power wmi
     python scripts/bench_pipeline.py e2e <clip> --seconds 60 --power hwinfo:C:/logs/hwinfo.csv
 
+    # 4. energy per frame of whole configs over the 36 DAVIS clips (run_npu_async.py specs),
+    #    3 rounds in rotated order after a 2-min idle baseline (README "Energy per frame")
+    python scripts/bench_pipeline.py e2e data/DAVIS --davis --specs docs/energy/specs.json \
+        --power hwinfo:C:/Users/anshi/Desktop/DLSS/hwinfo.csv --idle 120 --repeats 3 --out runs/energy.json
+
 Every strategy processes the same frames (the clip, looped) for at least --seconds of wall
 time. ms/frame is wall clock over all frames, single stream, models already loaded and warmed.
 Energy per second of video = (mean power during the run - idle power) x (wall seconds spent
@@ -214,14 +219,16 @@ class PowerSampler:
 
     wmi: Windows battery discharge rate (root\\wmi BatteryStatus.DischargeRate, mW). Laptop must
          be on battery. Whole-system power, which is what battery life depends on.
-    hwinfo:<csv>: HWiNFO's sensor log, column containing "CPU Package Power". Read after
-         the run and integrated over each strategy's time window. HWiNFO's own clock is used,
-         so start logging before running the benchmark.
+    hwinfo:<csv>: HWiNFO's sensor log. Read after the run and averaged over each strategy's time
+         windows. Every "[W]" column is kept (package, cores, SoC, iGPU, NPU, battery, as the
+         machine exposes them); the headline channel is the one containing "CPU Package Power".
+         HWiNFO writes local wall-clock time, so start logging before running the benchmark.
     """
 
     def __init__(self, spec):
         self.kind, _, self.arg = spec.partition(":")
-        self.samples: list[tuple[float, float]] = []
+        self.samples: list[tuple[float, float]] = []  # headline channel
+        self.channels: dict[str, list[tuple[float, float]]] = {}
         self._stop = False
         if self.kind == "wmi":
             threading.Thread(target=self._wmi_loop, daemon=True).start()
@@ -243,18 +250,70 @@ class PowerSampler:
     def stop(self):
         self._stop = True
         if self.kind == "hwinfo":
-            import pandas as pd
+            time.sleep(2)  # let HWiNFO flush the last rows
+            for name, samples in read_hwinfo(self.arg).items():
+                self.channels[name] = samples
+            head = next((c for c in self.channels if "CPU Package Power" in c), next(iter(self.channels)))
+            self.samples = self.channels[head]
+            self.head = head
+        else:
+            self.channels = {"Battery discharge [W]": self.samples}
+            self.head = "Battery discharge [W]"
 
-            df = pd.read_csv(self.arg, encoding="latin-1")
-            col = next(c for c in df.columns if "CPU Package Power" in c)
-            ts = pd.to_datetime(df["Date"] + " " + df["Time"], dayfirst=True, errors="coerce")
-            df = df[ts.notna()]
-            ts = ts[ts.notna()]
-            self.samples = list(zip((ts.astype("int64") / 1e9).tolist(), pd.to_numeric(df[col], errors="coerce")))
+    def mean_watts(self, t0, t1, samples=None):
+        return self.mean_over([(t0, t1)], samples)
 
-    def mean_watts(self, t0, t1):
-        v = [w for t, w in self.samples if t0 <= t <= t1 and w == w]
-        return float(np.mean(v)) if v else float("nan")
+    def mean_over(self, windows, samples=None):
+        """Mean power over the samples that fall inside any of the [t0, t1] windows."""
+        samples = self.samples if samples is None else samples
+        t = np.array([s[0] for s in samples])
+        w = np.array([s[1] for s in samples], float)
+        keep = np.zeros(len(t), bool)
+        for t0, t1 in windows:
+            keep |= (t >= t0) & (t <= t1)
+        v = w[keep & np.isfinite(w)]
+        return (float(v.mean()) if len(v) else float("nan")), int(len(v))
+
+
+def max_gap(samples, windows):
+    t = np.array([x[0] for x in samples])
+    gaps = [0.0]
+    for t0, t1 in windows:
+        e = np.concatenate([[t0], t[(t >= t0) & (t <= t1)], [t1]])
+        gaps.append(float(np.diff(e).max()))
+    return max(gaps)
+
+
+def read_hwinfo(path):
+    """{column: [(epoch seconds, watts)]} for every power column of an HWiNFO CSV log.
+
+    Read row by row against the first header: when logging is restarted into the same file,
+    HWiNFO appends rows that can carry extra sensors as new trailing columns (no new header),
+    and the last row may be half written."""
+    import csv
+    from datetime import datetime
+
+    with open(path, encoding="latin-1", newline="") as f:
+        rows = csv.reader(f)
+        head = next(rows)
+        cols = {i: c for i, c in enumerate(head) if "[W]" in c}
+        out = {c: [] for c in cols.values()}
+        for r in rows:
+            if len(r) < len(head):
+                continue
+            try:  # HWiNFO logs local time; .timestamp() on a naive datetime treats it as local, like time.time()
+                t = datetime.strptime(f"{r[0]} {r[1]}", "%d.%m.%Y %H:%M:%S.%f").timestamp()
+            except ValueError:
+                continue  # trailing header / sensor-name rows
+            for i, c in cols.items():
+                try:
+                    out[c].append((t, float(r[i])))
+                except ValueError:
+                    pass
+    out = {c: v for c, v in out.items() if v}
+    if not out:
+        raise SystemExit(f"no [W] columns in {path}")
+    return out
 
 
 def e2e(a):
@@ -272,6 +331,8 @@ def e2e(a):
 
 
 def run_specs(a, specs):
+    if a.davis:
+        return run_davis_specs(a, specs)
     power = PowerSampler(a.power) if a.power else None
     idle = None
     if power:
@@ -297,9 +358,9 @@ def run_specs(a, specs):
         print(r)
     if power:
         power.stop()
-        p_idle = power.mean_watts(*idle)
+        p_idle = power.mean_watts(*idle)[0]
         for r in results:
-            p = power.mean_watts(r["wall_start"], r["wall_end"])
+            p = power.mean_watts(r["wall_start"], r["wall_end"])[0]
             r["power_w"], r["idle_w"] = p, p_idle
             # wall seconds spent per second of video, times power above idle
             r["joules_per_video_s"] = (p - p_idle) * (r["ms_per_frame"] * VIDEO_FPS / 1000)
@@ -310,6 +371,105 @@ def run_specs(a, specs):
     meta = {"machine": f"{platform.processor() or platform.machine()} / {platform.system()}", "threads": a.threads,
             "clip": a.clip, "power": a.power}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text(json.dumps({"meta": meta, "results": results}, indent=2))
+    print("wrote", a.out)
+
+
+def battery():
+    import psutil
+
+    b = psutil.sensors_battery()
+    return (b.percent, b.power_plugged) if b else (None, None)
+
+
+def run_davis_specs(a, specs):
+    """Each spec is one scripts/run_npu_async.py config over the 36 kept DAVIS clips (a.clip is
+    the DAVIS root). Optional "python" key: interpreter for that config (e.g. the torch Python
+    for "tiny", .venv-npu for the NPU). Runs a.repeats rounds, rotating the order each round so
+    drift (battery level, temperature) doesn't always land on the same config, with a.cooldown
+    seconds between runs. Power is averaged only over the clips' own time windows, so JPEG
+    decoding and model loading between clips are not counted.
+
+    Per run: energy per frame above idle = (P - P_idle) x time in the clips / frames, and the
+    same for every power channel the log has."""
+    if sys.platform == "win32":  # keep the laptop out of Modern Standby while unattended (lid must stay open)
+        import ctypes
+
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001 | 0x00000002)
+    power = PowerSampler(a.power) if a.power else None
+    log = Path(a.out).with_suffix(".runs.jsonl")
+    if a.from_runs:  # recompute energy from a finished run log against the power log
+        lines = [json.loads(x) for x in Path(a.from_runs).read_text().splitlines() if x.strip()]
+        results = [r for r in lines if "windows" in r]
+        idle = [tuple(a.idle_window)] if a.idle_window else [tuple(r["idle_window"]) for r in lines if "idle_window" in r]
+        return write_energy(a, results, power, idle)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    idle = None
+    if power:
+        pct, plugged = battery()
+        print(f"battery {pct}% {'plugged in' if plugged else 'on battery'}; idle baseline {a.idle:.0f} s, "
+              "leave the machine alone", flush=True)
+        t0 = time.time()
+        time.sleep(a.idle)
+        idle = [(t0, time.time())]
+        with open(log, "a") as f:
+            f.write(json.dumps({"idle_window": idle[0]}) + "\n")
+    results = []
+    for rnd in range(a.repeats):
+        order = specs[rnd % len(specs):] + specs[:rnd % len(specs)]
+        for spec in order:
+            pct, plugged = battery()
+            if pct is not None and not plugged and pct < a.min_battery:
+                print(f"battery at {pct}%, below --min-battery {a.min_battery}; stopping", flush=True)
+                break
+            spec = dict(spec)
+            py = spec.pop("python", None) or sys.executable
+            py = py if Path(py).is_absolute() else str(ROOT / py)
+            tmp = log.with_name(log.stem + ".tmp.jsonl")
+            tmp.unlink(missing_ok=True)
+            cmd = [py, str(ROOT / "scripts/run_npu_async.py"), a.clip, "--spec", json.dumps(spec), "--windows",
+                   "--threads", str(a.threads), "--out", str(tmp)]
+            print(f"round {rnd + 1}/{a.repeats}: {spec.get('label', spec)} (battery {pct}%)", flush=True)
+            out = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT,
+                                 env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONUNBUFFERED": "1"})
+            if out.returncode:
+                print(out.stderr[-3000:])
+                raise SystemExit(f"run failed for {spec}")
+            r = json.loads(tmp.read_text().strip().splitlines()[-1])
+            r["round"], r["battery_pct_start"], r["plugged"] = rnd + 1, pct, plugged
+            with open(log, "a") as f:
+                f.write(json.dumps(r) + "\n")
+            results.append(r)
+            print(f"  {r['ms_per_frame']:.1f} ms/frame, IoU {r['iou_davis']:.3f}", flush=True)
+            time.sleep(a.cooldown)
+        else:
+            continue
+        break
+    write_energy(a, results, power, idle)
+
+
+def write_energy(a, results, power, idle):
+    idle_w = None
+    if power:
+        power.stop()
+        idle_w = {c: power.mean_over(idle, s)[0] for c, s in power.channels.items()}
+        for r in results:
+            secs = sum(t1 - t0 for t0, t1 in r["windows"])
+            ch = {}
+            for c, s in power.channels.items():
+                p, n = power.mean_over(r["windows"], s)
+                ch[c] = {"w": p, "idle_w": idle_w[c], "mj_per_frame": (p - idle_w[c]) * secs / r["frames"] * 1e3,
+                         "samples": n}
+            h = ch[power.head]
+            r |= {"power_channel": power.head, "power_w": h["w"], "idle_w": h["idle_w"],
+                  "mj_per_frame": h["mj_per_frame"], "mj_per_frame_gross": h["w"] * secs / r["frames"] * 1e3,
+                  "samples": h["samples"], "secs_in_clips": secs, "channels": ch,
+                  # a gap means HWiNFO stopped sampling (e.g. the laptop went to sleep): discard the run
+                  "max_sample_gap_s": max_gap(power.samples, r["windows"])}
+    meta = {"machine": f"{platform.processor() or platform.machine()} / {platform.system()}", "threads": a.threads,
+            "davis": a.clip, "power": a.power, "idle_s": a.idle, "repeats": a.repeats, "cooldown_s": a.cooldown}
+    if power:
+        meta["idle_w"], meta["idle_window"] = idle_w, idle
     Path(a.out).write_text(json.dumps({"meta": meta, "results": results}, indent=2))
     print("wrote", a.out)
 
@@ -332,6 +492,13 @@ def main():
     p.add_argument("--spec")
     p.add_argument("--specs", help="JSON file with a list of specs for e2e")
     p.add_argument("--out", default=None)
+    p.add_argument("--davis", action="store_true",
+                   help="e2e: clip is a DAVIS root; run each --specs entry over the 36 kept clips via run_npu_async.py")
+    p.add_argument("--repeats", type=int, default=1, help="e2e --davis: rounds over all specs")
+    p.add_argument("--cooldown", type=float, default=20, help="e2e --davis: seconds of rest between runs")
+    p.add_argument("--from-runs", help="e2e --davis: recompute energy for a finished .runs.jsonl, no new runs")
+    p.add_argument("--idle-window", type=float, nargs=2, help="with --from-runs: idle [t0 t1] in epoch seconds")
+    p.add_argument("--min-battery", type=float, default=25, help="e2e --davis: stop below this %% on battery")
     a = p.parse_args()
     if a.out is None:
         a.out = "runs/bench.json" if a.cmd == "micro" else "runs/bench_e2e.json"
