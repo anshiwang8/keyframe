@@ -1,36 +1,39 @@
 {
  "panels": [
-  "heavy label='Big model every frame (YOLO11x-seg)' short='Big model'",
-  "tiny label='Small model every frame (YOLO11n-seg)' short='Small model'",
-  "keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True cache=yolo11m-seg_384x640_int8@cpu key_ms=144.8 cheap_ms=1.58 label='Keyframe: m INT8 every 3rd + ROI flow' short='Keyframe'"
+  "tiny label='YOLO11n every frame (CPU)' short='Small (CPU)' mj=1009",
+  "heavy cache=yolo11m-seg_288x512_int8_npu@npu key_ms=28 label='YOLO11m on NPU, every frame (live)' short='NPU every frame' mj=326",
+  "keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True cache=yolo11m-seg_384x640_int8_npu@npu key_ms=41.6 cheap_ms=5.5 label='YOLO11m on NPU every 3rd + flow (recorded)' short='NPU every 3rd' mj=170"
  ],
  "clips": [
   {
    "seq": "soccerball",
-   "Big model every frame (YOLO11x-seg)": {
-    "mean_iou": 0.828,
-    "ms_per_frame": 476.3,
-    "ms_per_frame_by_call": {
-     "big": 476.3
-    },
-    "max_frame_ms": 476.3
-   },
-   "Small model every frame (YOLO11n-seg)": {
+   "YOLO11n every frame (CPU)": {
     "mean_iou": 0.558,
-    "ms_per_frame": 34.5,
+    "ms_per_frame": 35.9,
     "ms_per_frame_by_call": {
-     "small": 34.5
+     "small": 35.9
     },
-    "max_frame_ms": 34.5
+    "max_frame_ms": 35.9,
+    "mj_per_frame": 1009.0
    },
-   "Keyframe: m INT8 every 3rd + ROI flow": {
-    "mean_iou": 0.694,
-    "ms_per_frame": 49.3,
+   "YOLO11m on NPU, every frame (live)": {
+    "mean_iou": 0.845,
+    "ms_per_frame": 28.0,
     "ms_per_frame_by_call": {
-     "keyframe": 48.3,
-     "flow+warp": 1.1
+     "keyframe": 28.0
     },
-    "max_frame_ms": 144.8
+    "max_frame_ms": 28.0,
+    "mj_per_frame": 326.0
+   },
+   "YOLO11m on NPU every 3rd + flow (recorded)": {
+    "mean_iou": 0.767,
+    "ms_per_frame": 17.5,
+    "ms_per_frame_by_call": {
+     "keyframe": 13.9,
+     "flow+warp": 3.7
+    },
+    "max_frame_ms": 41.6,
+    "mj_per_frame": 170.0
    }
   }
  ]
