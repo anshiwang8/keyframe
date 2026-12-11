@@ -1,0 +1,18 @@
+{
+ "machine": "Ryzen AI 7 350 laptop (week 6, docs/npu/results.jsonl)",
+ "threads": 4,
+ "frame_hw": [
+  480,
+  854
+ ],
+ "clip": "36 DAVIS clips",
+ "heavy_ms": 476.31841750035164,
+ "tiny_ms": 35.9,
+ "flow_ms": {
+  "medium": 36.97538550113677,
+  "fast@0.5": 2.7760335005950765
+ },
+ "warp_ms": 1.308113999584748,
+ "refine_ms": 14.669043999674614,
+ "note": "only tiny_ms is used by the NPU video panels; NPU panels set key_ms/cheap_ms themselves"
+}

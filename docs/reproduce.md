@@ -1,0 +1,92 @@
+# Reproduce
+
+Commands for weeks 1 to 5 (cloud CPU). Week 6 runs on the laptop: commands are at the end of
+[`npu/README.md`](npu/README.md) and [`energy/README.md`](energy/README.md), setup in
+[`laptop.md`](laptop.md).
+
+## Setup
+
+```bash
+python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+mkdir weights && cd weights
+curl -LO https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11x-seg.pt
+curl -LO https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11m-seg.pt
+curl -LO https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-seg.pt
+cd ..
+```
+
+DAVIS: download [DAVIS-2017-trainval-480p.zip](https://data.vision.ee.ethz.ch/csergi/share/davis/DAVIS-2017-trainval-480p.zip)
+(about 800 MB) and unzip it so that `data/DAVIS/JPEGImages/480p/<seq>/` exists.
+`soccerball` goes in its own root, `data/DAVIS_ball/`, so it stays out of the person runs.
+
+## Reproduce
+
+```bash
+python scripts/cache_davis.py data/DAVIS                                   # ~40 min on 4 cores
+python scripts/cache_davis.py data/DAVIS_ball --out runs/davis_ball --target ball
+python scripts/bench_pipeline.py micro data/DAVIS/JPEGImages/480p/dance-twirl   # runs/bench.json
+python scripts/run_davis.py data/DAVIS --bench runs/bench.json --workers 4  # week 2
+python scripts/plot_week2.py runs/davis
+python scripts/confidence.py data/DAVIS
+python scripts/run_latency.py data/DAVIS                                   # week 3
+python scripts/week4.py data && python scripts/week4.py train --epochs 6   # week 4 (~45 min CPU); trained weights: models/refiner.pt
+python scripts/bench_pipeline.py micro data/DAVIS/JPEGImages/480p/dance-twirl   # again, adds refiner ms
+python scripts/week4.py eval && python scripts/plot_week4.py
+python scripts/failures.py data/DAVIS
+python scripts/bench_pipeline.py e2e data/DAVIS/JPEGImages/480p/dance-twirl --seconds 15
+python scripts/render_video.py --preset cpu --seq parkour tennis stroller --out runs/keyframe_cpu.mp4   # README videos: docs/video/README.md
+pytest -q
+```
+
+## Code map
+
+```
+keyframe_lab/
+  video.py        frame sources (file / image folder / webcam), resize, frame cap
+  models.py       YoloPersonSegmenter: YOLO-seg -> one HxW mask (person, ball, cup, ...) + latency; DirectML swap
+  masks.py        IoU, bit-packed mask storage
+  cache.py        run a model over a clip once, cache masks + per-frame ms (.npz)
+  davis.py        DAVIS 2017 loader, automatic person-object selection
+  flow.py         DIS flow, mask warping, flow composition, forward-backward confidence
+  strategies.py   call-counting Oracle + FlowStore; heavy, tiny, hold-last, warp chained, warp straight
+  latency.py      week 3: late heavy results; late hold-last, catch-up chained, catch-up straight
+  learned.py      week 4: accumulated confidence, refiner hook, learned keyframe trigger
+  refiner.py      week 4: tiny U-Net that corrects the warped mask's logit
+  lean.py         week 5: LeanChained (ROI flow, any DIS preset/scale, drift reset) + LeanPipeline
+  refiner_lite.py week 5: 16k-param edge-band refiner on the ROI crop, ONNX Runtime path
+  online.py       real-model pipelines: SyncPipeline (benchmark), AsyncCatchUp (live demo)
+  ort_seg.py      YOLO11-seg on ONNX Runtime (cpu / DirectML iGPU / VitisAI NPU), no torch at run time
+  npu_async.py    week 6: keyframe model on the NPU in parallel with the warps (look-ahead and live)
+  winml_eps.py    week 6: fetch and register AMD's VitisAI provider through Windows ML
+  evaluate.py     per-frame IoU vs pseudo-GT and DAVIS GT, cost model
+scripts/
+  cache_davis.py      cache heavy + tiny masks for every DAVIS sequence
+  run_davis.py        week 2: all strategies x N=1..16, both references
+  plot_week2.py       week 2 Pareto chart
+  confidence.py       week 2: does fb confidence find the wrong pixels?
+  davis_spot_check.py contact sheet: DAVIS person GT vs heavy model, per sequence
+  run_latency.py      week 3: latency sweep
+  live.py             week 3: three-panel demo with graphs (webcam, video, or DAVIS replay)
+  render_video.py     README video: strategy panels + live IoU and compute graphs, from caches
+  week4.py            week 4: build data, train refiner + trigger, evaluate on DAVIS val
+  plot_week4.py       week 4 charts + trigger-vs-every-N headline
+  failures.py         week 4 failure breakdown + soccer ball
+  run_lean.py         week 5: lean sweeps (flow, keyframe model, reset, refiner), --timing for idle runs
+  bench_heavy.py      week 5: per-call ms of every keyframe-model variant (FP32, INT8, imgsz)
+  cache_ort.py        week 5: mask caches from ONNX Runtime models (INT8)
+  train_refiner_lite.py week 5: data + training for the cheap refiner
+  lean_report.py      week 5: summary.csv + Pareto chart
+  bench_pipeline.py   measured latency, end-to-end ms/frame, peak memory, energy (laptop)
+  export_onnx.py      YOLO11-seg x/l/m -> fixed-shape ONNX (+ INT8 QDQ copy for the NPU)
+  run_accel.py        heavy model on iGPU/NPU in a worker, flow + catch-up on CPU; per-frame logs
+  run_npu_async.py    week 6: NPU pipeline over the 36 clips, recorded or camera-paced (live)
+  npu_layer_diff.py   week 6: per-block CPU vs NPU output comparison, finds the INT8 blocks that break
+  energy_table.py     week 6: energy table from a bench_pipeline.py e2e --davis run
+  per_clip.py         week 6: per-clip IoU, NPU vs small model
+  cache_masks.py, run_baselines.py, plot_pareto.py, spot_check.py   week 1 (single video)
+docs/week1..4, lean, npu, energy, bench   write-up per stage + the CSV/JSON behind every table
+docs/video                                README videos (mp4 + GIF) and the numbers behind them
+```
+
+[Back to the README](../README.md)
