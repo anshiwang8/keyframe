@@ -40,10 +40,14 @@ trained on 28 of the 36 clips; on the 8 held-out clips this setup scores 0.800 v
 big model on every frame. Keyframes still block the loop, hence the 186 ms p95 latency. Details:
 [`docs/eff`](docs/eff/README.md).
 
-The baseline is the small model as most people would run it: PyTorch on the CPU. Moved to the
-NPU as INT8 it gets faster but loses accuracy, scoring 0.741 IoU at 384x640 (0.727 at
-288x512), and YOLO11m at 288x512 still beats it on 23 of 36 clips (29 of 36 at the same
-288x512 input).
+**Why the small model runs on the CPU while everything else runs on the NPU:** the baseline
+is YOLO11n as most people would run it, in float PyTorch on the CPU, which is also its most
+accurate form (0.756 IoU). We tried it on the NPU too. There it gets faster (about 15 ms per
+call at 288x512) but INT8 costs it 0.015 IoU (YOLO11m loses only 0.004), so it scores 0.741 at
+384x640 and 0.727 at 288x512. YOLO11m on the NPU still beats it on 23 of 36 clips at 384x640
+and 29 of 36 at 288x512. The NPU also favours the wider model: YOLO11m has about 12x the FLOPs
+of YOLO11n but takes only about 2x the time per call, because the nano model's thin layers
+leave most of the NPU idle and every call pays a fixed overhead.
 
 For recorded video, running YOLO11m on the NPU on every 3rd frame with flow in between takes
 **14.7 ms and 170 mJ per frame** at 0.762 IoU, the fastest and cheapest setup measured before
