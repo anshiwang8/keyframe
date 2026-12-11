@@ -111,6 +111,8 @@ def main():
     p.add_argument("--run-root", default="runs/davis")
     p.add_argument("--threads", type=int, default=4, help="torch / ORT CPU threads (PR 7 used 4)")
     p.add_argument("--out", default="runs/npu_async/results.jsonl")
+    p.add_argument("--windows", action="store_true",
+                   help="also log each clip's [start, end] in epoch seconds (for power logs, bench_pipeline.py --davis)")
     a = p.parse_args()
     spec = json.loads(a.spec)
     if a.threads:
@@ -134,14 +136,14 @@ def main():
         pipe.wait_ms.clear()
 
     proc = psutil.Process()
-    ious, wall, nframes, lags, steps, lat_ms = [], 0.0, 0, [], [], []
+    ious, wall, nframes, lags, steps, lat_ms, windows = [], 0.0, 0, [], [], [], []
     cpu0 = sum(proc.cpu_times()[:2])
     for s in seqs:
         frames = load_frames(str(jpeg_dir(a.davis_root, s)))
         ref = MaskCache.load(Path(a.run_root) / s / f"{REF}.npz")
         gt = person_gt(load_ids(a.davis_root, s), ref.masks, 0.5).mask
         outs = []
-        t0 = time.perf_counter()
+        t0, e0 = time.perf_counter(), time.time()
         arr = []
         for mask, info in pipe.run(paced(frames, spec.get("pace_fps"), arr)):
             if spec.get("pace_fps"):
@@ -152,6 +154,7 @@ def main():
             if "lag" in info and info["lag"]:
                 lags.append(info["lag"])
         wall += time.perf_counter() - t0
+        windows.append([e0, time.time()])
         nframes += len(frames)
         assert len(outs) == len(frames), (s, len(outs), len(frames))
         ious += [iou(m, g) for m, g in zip(outs, gt) if g.any()]
@@ -173,6 +176,8 @@ def main():
         res |= {"latency_ms_p50": float(np.median(lat_ms)), "latency_ms_p95": float(np.percentile(lat_ms, 95)),
                 "latency_ms_max": float(np.max(lat_ms)),
                 "frac_over_frame_interval": float(np.mean(np.asarray(lat_ms) > 1000 / fps))}
+    if a.windows:
+        res["windows"] = windows
     if lags:
         res["catchup_lag_frames_mean"] = float(np.mean(lags))
     pipe.close()
