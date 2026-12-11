@@ -3,7 +3,9 @@
     python scripts/readme_charts.py      # writes docs/assets/{laptop,per_clip}_{light,dark}.png
 
 Sources: docs/energy/energy.json (accuracy, CPU cores and energy of the 5 battery configs, via
-scripts/energy_table.py's aggregation) and docs/npu/per_clip.csv (scripts/per_clip.py).
+scripts/energy_table.py's aggregation), docs/nano/energy.json (YOLO11n INT8 on the NPU, an earlier
+battery session with a different idle baseline: marked ** and hatched) and docs/npu/per_clip.csv
+(scripts/per_clip.py).
 """
 import csv
 import json
@@ -34,11 +36,16 @@ CONFIGS = [
     ("NPU m INT8 384x640 N=3, offline (async look-ahead)", "YOLO11m every 3rd + flow, NPU (recorded)", 2),
     ("CPU keyframe pipeline (week 5): m INT8 384x640 N=3, offline", "YOLO11m every 3rd + flow, CPU (recorded)", 3),
 ]
+# docs/nano/energy.json label -> (README label, series slot). Old measurement: other session, idle 14.6 W.
+NANO = [
+    ("n INT8 NPU 384x640 every frame, live 30 fps", "YOLO11n INT8 384x640 every frame, NPU (live)**", 0),
+    ("n INT8 NPU 288x512 every frame, live 30 fps", "YOLO11n INT8 288x512 every frame, NPU (live)**", 0),
+]
 
 
-def energy_rows():
+def energy_rows(src="docs/energy/energy.json"):
     """Aggregate energy.json exactly as energy_table.py does, by parsing its markdown table."""
-    out = subprocess.run([sys.executable, str(ROOT / "scripts/energy_table.py"), str(ROOT / "docs/energy/energy.json")],
+    out = subprocess.run([sys.executable, str(ROOT / "scripts/energy_table.py"), str(ROOT / src)],
                          capture_output=True, text=True, check=True).stdout
     rows = {}
     for line in out.splitlines():
@@ -60,11 +67,14 @@ def style(ax, th):
 
 def laptop(th, path):
     data = energy_rows()
+    nano = energy_rows("docs/nano/energy.json")
     rows = [(lab, slot, data[key]) for key, lab, slot in CONFIGS]
-    panels = [("IoU vs DAVIS labels (higher is better)", "iou", "{:.3f}", (0.74, 0.78)),
+    rows[1:1] = [(lab, slot, nano[key]) for key, lab, slot in NANO]  # next to the small model on the CPU
+    old = [lab.endswith("**") for lab, _, _ in rows]
+    panels = [("IoU vs DAVIS labels (higher is better)", "iou", "{:.3f}", (0.72, 0.78)),
               ("CPU cores busy (lower is better)", "cores", "{:.1f}", (0, 9.5)),
               ("Energy per frame, mJ, whole laptop on battery (lower is better)", "mj", "{:.0f}", (0, 1150))]
-    fig, axes = plt.subplots(1, 3, figsize=(13, 3.1), sharey=True, gridspec_kw=dict(wspace=0.08))
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4.1), sharey=True, gridspec_kw=dict(wspace=0.08))
     fig.patch.set_facecolor(th["bg"])
     y = list(range(len(rows)))[::-1]
     for ax, (title, key, fmt, lim) in zip(axes, panels):
@@ -75,15 +85,21 @@ def laptop(th, path):
             ax.hlines(y, lim[0], vals, color=th["grid"], linewidth=1)
             ax.scatter(vals, y, s=90, color=colors, edgecolor=th["bg"], linewidth=2, zorder=3)
         else:
-            ax.barh(y, vals, height=0.62, color=colors, edgecolor=th["bg"], linewidth=2)
-        for yi, v in zip(y, vals):
-            ax.text(v + (lim[1] - lim[0]) * (0.03 if key == "iou" else 0.012), yi, fmt.format(v), va="center", fontsize=9, color=th["text"])
+            bars = ax.barh(y, vals, height=0.62, color=colors, edgecolor=th["bg"], linewidth=2)
+            for b, o in zip(bars, old):
+                if o:  # old measurement: hatched
+                    b.set_hatch("////")
+        for yi, v, o in zip(y, vals, old):
+            label = fmt.format(v) + ("**" if o and key != "iou" else "")
+            ax.text(v + (lim[1] - lim[0]) * (0.03 if key == "iou" else 0.012), yi, label, va="center", fontsize=9, color=th["text"])
         ax.set_xlim(*lim)
         ax.set_title(title, loc="left", fontsize=9.5, color=th["text"], pad=8)
     axes[0].set_yticks(y)
     axes[0].set_yticklabels([r[0] for r in rows], fontsize=9.5, color=th["text"])
     fig.text(0.0, -0.06, "Ryzen AI 7 350 laptop, 36 DAVIS clips (2,410 frames), on battery, mean of 3 runs; "
-             "energy is above a 2-minute idle baseline. Source: docs/energy/energy.json",
+             "energy is above a 2-minute idle baseline. Source: docs/energy/energy.json.\n"
+             "**Old measurement (hatched): YOLO11n on the NPU, from an earlier battery session with a different idle baseline "
+             "(docs/nano/energy.json); not directly comparable. In that session YOLO11m every frame on the NPU measured 479 mJ, vs 326 here.",
              fontsize=8, color=th["text2"])
     fig.savefig(path, dpi=160, bbox_inches="tight", facecolor=th["bg"])
     plt.close(fig)
