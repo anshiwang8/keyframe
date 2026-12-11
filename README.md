@@ -57,6 +57,36 @@ What that means:
   (`bike-packing` +0.28, `motocross-jump` +0.20); on easy clips the small model ties or wins
   by 0.01 to 0.05. Table: [`docs/npu/per_clip.csv`](docs/npu/per_clip.csv).
 
+## Why it's useful
+
+Most laptops sold now have an NPU that sits idle while video effects run on the CPU or GPU.
+These results show what moving segmentation onto it buys you:
+
+- **A better model at the same speed.** The NPU runs a model with 8x the parameters at 28 ms
+  per frame, faster than the small model on the CPU, so you don't have to trade accuracy for
+  frame rate.
+- **The CPU stays free.** One core instead of eight, so the app that needs the mask (a video
+  call, an editor, a game) keeps the rest.
+- **Battery.** A third of the energy per frame live, and a sixth for recorded video with
+  keyframing. On battery the small model also slows down and falls behind a 30 fps camera;
+  the NPU doesn't.
+- **Fewer dropouts.** The gain is concentrated on hard frames where the small model loses the
+  person or object entirely, which is the failure people notice.
+
+Where that applies:
+
+- **Video calls and streaming:** background blur and replacement, which need a person mask on
+  every camera frame, all day, on battery.
+- **Video editing:** masking people or objects in recorded footage, where keyframing on the
+  NPU is the fastest and cheapest setup measured (14.7 ms, 170 mJ per frame).
+- **AR effects and camera apps** on laptops and other devices with an NPU.
+- **Small, fast objects** like a ball in sports footage, where the small model misses it in
+  40% of frames.
+
+The keyframe-plus-flow part works with any per-frame model, so the same pipeline applies to
+other segmentation targets on other NPUs. Only person and ball masks on one AMD laptop were
+measured here.
+
 ## How it works
 
 ```mermaid
