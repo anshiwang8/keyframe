@@ -1,92 +1,132 @@
 {
  "panels": [
-  "heavy label='Big model every frame (YOLO11x-seg)' short='Big model'",
-  "tiny label='Small model every frame (YOLO11n-seg)' short='Small model'",
-  "keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True cache=yolo11m-seg_384x640_int8@cpu key_ms=144.8 cheap_ms=1.58 label='Keyframe: m INT8 every 3rd + ROI flow' short='Keyframe'"
+  "tiny label='YOLO11n every frame (CPU)' short='Small (CPU)' mj=1009",
+  "heavy cache=yolo11m-seg_288x512_int8_npu@npu key_ms=28 label='YOLO11m on NPU, every frame (live)' short='NPU every frame' mj=326",
+  "keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True cache=yolo11m-seg_384x640_int8_npu@npu key_ms=41.6 cheap_ms=5.5 label='YOLO11m on NPU every 3rd + flow (recorded)' short='NPU every 3rd' mj=170"
  ],
  "clips": [
   {
+   "seq": "motocross-jump",
+   "YOLO11n every frame (CPU)": {
+    "mean_iou": 0.512,
+    "ms_per_frame": 35.9,
+    "ms_per_frame_by_call": {
+     "small": 35.9
+    },
+    "max_frame_ms": 35.9,
+    "mj_per_frame": 1009.0
+   },
+   "YOLO11m on NPU, every frame (live)": {
+    "mean_iou": 0.709,
+    "ms_per_frame": 28.0,
+    "ms_per_frame_by_call": {
+     "keyframe": 28.0
+    },
+    "max_frame_ms": 28.0,
+    "mj_per_frame": 326.0
+   },
+   "YOLO11m on NPU every 3rd + flow (recorded)": {
+    "mean_iou": 0.678,
+    "ms_per_frame": 18.1,
+    "ms_per_frame_by_call": {
+     "keyframe": 14.6,
+     "flow+warp": 3.6
+    },
+    "max_frame_ms": 41.6,
+    "mj_per_frame": 170.0
+   }
+  },
+  {
    "seq": "parkour",
-   "Big model every frame (YOLO11x-seg)": {
-    "mean_iou": 0.866,
-    "ms_per_frame": 476.3,
-    "ms_per_frame_by_call": {
-     "big": 476.3
-    },
-    "max_frame_ms": 476.3
-   },
-   "Small model every frame (YOLO11n-seg)": {
+   "YOLO11n every frame (CPU)": {
     "mean_iou": 0.864,
-    "ms_per_frame": 34.5,
+    "ms_per_frame": 35.9,
     "ms_per_frame_by_call": {
-     "small": 34.5
+     "small": 35.9
     },
-    "max_frame_ms": 34.5
+    "max_frame_ms": 35.9,
+    "mj_per_frame": 1009.0
    },
-   "Keyframe: m INT8 every 3rd + ROI flow": {
-    "mean_iou": 0.809,
-    "ms_per_frame": 50.3,
+   "YOLO11m on NPU, every frame (live)": {
+    "mean_iou": 0.853,
+    "ms_per_frame": 28.0,
     "ms_per_frame_by_call": {
-     "keyframe": 49.2,
-     "flow+warp": 1.0
+     "keyframe": 28.0
     },
-    "max_frame_ms": 144.8
+    "max_frame_ms": 28.0,
+    "mj_per_frame": 326.0
+   },
+   "YOLO11m on NPU every 3rd + flow (recorded)": {
+    "mean_iou": 0.808,
+    "ms_per_frame": 17.8,
+    "ms_per_frame_by_call": {
+     "keyframe": 14.1,
+     "flow+warp": 3.6
+    },
+    "max_frame_ms": 41.6,
+    "mj_per_frame": 170.0
+   }
+  },
+  {
+   "seq": "bike-packing",
+   "YOLO11n every frame (CPU)": {
+    "mean_iou": 0.411,
+    "ms_per_frame": 35.9,
+    "ms_per_frame_by_call": {
+     "small": 35.9
+    },
+    "max_frame_ms": 35.9,
+    "mj_per_frame": 1009.0
+   },
+   "YOLO11m on NPU, every frame (live)": {
+    "mean_iou": 0.695,
+    "ms_per_frame": 28.0,
+    "ms_per_frame_by_call": {
+     "keyframe": 28.0
+    },
+    "max_frame_ms": 28.0,
+    "mj_per_frame": 326.0
+   },
+   "YOLO11m on NPU every 3rd + flow (recorded)": {
+    "mean_iou": 0.695,
+    "ms_per_frame": 17.5,
+    "ms_per_frame_by_call": {
+     "keyframe": 13.9,
+     "flow+warp": 3.7
+    },
+    "max_frame_ms": 41.6,
+    "mj_per_frame": 170.0
    }
   },
   {
    "seq": "tennis",
-   "Big model every frame (YOLO11x-seg)": {
-    "mean_iou": 0.833,
-    "ms_per_frame": 476.3,
-    "ms_per_frame_by_call": {
-     "big": 476.3
-    },
-    "max_frame_ms": 476.3
-   },
-   "Small model every frame (YOLO11n-seg)": {
+   "YOLO11n every frame (CPU)": {
     "mean_iou": 0.81,
-    "ms_per_frame": 34.5,
+    "ms_per_frame": 35.9,
     "ms_per_frame_by_call": {
-     "small": 34.5
+     "small": 35.9
     },
-    "max_frame_ms": 34.5
+    "max_frame_ms": 35.9,
+    "mj_per_frame": 1009.0
    },
-   "Keyframe: m INT8 every 3rd + ROI flow": {
+   "YOLO11m on NPU, every frame (live)": {
+    "mean_iou": 0.808,
+    "ms_per_frame": 28.0,
+    "ms_per_frame_by_call": {
+     "keyframe": 28.0
+    },
+    "max_frame_ms": 28.0,
+    "mj_per_frame": 326.0
+   },
+   "YOLO11m on NPU every 3rd + flow (recorded)": {
     "mean_iou": 0.778,
-    "ms_per_frame": 50.7,
+    "ms_per_frame": 17.9,
     "ms_per_frame_by_call": {
-     "keyframe": 49.6,
-     "flow+warp": 1.0
+     "keyframe": 14.3,
+     "flow+warp": 3.6
     },
-    "max_frame_ms": 144.8
-   }
-  },
-  {
-   "seq": "stroller",
-   "Big model every frame (YOLO11x-seg)": {
-    "mean_iou": 0.799,
-    "ms_per_frame": 476.3,
-    "ms_per_frame_by_call": {
-     "big": 476.3
-    },
-    "max_frame_ms": 476.3
-   },
-   "Small model every frame (YOLO11n-seg)": {
-    "mean_iou": 0.83,
-    "ms_per_frame": 34.5,
-    "ms_per_frame_by_call": {
-     "small": 34.5
-    },
-    "max_frame_ms": 34.5
-   },
-   "Keyframe: m INT8 every 3rd + ROI flow": {
-    "mean_iou": 0.777,
-    "ms_per_frame": 50.4,
-    "ms_per_frame_by_call": {
-     "keyframe": 49.3,
-     "flow+warp": 1.0
-    },
-    "max_frame_ms": 144.8
+    "max_frame_ms": 41.6,
+    "mj_per_frame": 170.0
    }
   }
  ]

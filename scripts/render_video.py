@@ -19,13 +19,15 @@ NAME is a short name (heavy, tiny, hold_last, warp_chained, warp_straight, late_
 catchup_chained, catchup_straight) or `module:Class` for any class with the Strategy
 protocol (run(oracle) yields (mask, info)). Other key=values go to its constructor.
 
-    python scripts/render_video.py --seq parkour stroller --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif
+    python scripts/render_video.py --seq motocross-jump parkour bike-packing tennis \\
+        --gif docs/video/keyframe.gif --gif-seqs motocross-jump parkour --gif-width 880 --gif-fps 8
+    python scripts/render_video.py --preset cpu --seq parkour      # week 5 cloud CPU panels
     python scripts/render_video.py --seq tennis \\
         --panel "heavy" --panel "tiny" --panel "warp_chained n=8 flow=fast@0.5 label='new best config'"
     python scripts/render_video.py --davis data/DAVIS_ball --cache-root runs/davis_ball --seq soccerball --gt all
 
-Costs in the panel headers come from --bench (median per-call ms, bench_pipeline.py micro),
-the same cost model as the README tables.
+Costs in the panel headers come from --bench (median per-call ms) and each panel's key_ms /
+cheap_ms; mj=MJ adds measured energy per frame and switches the bottom-right graph to energy.
 """
 from __future__ import annotations
 
@@ -56,7 +58,22 @@ REGISTRY = {
     "late_hold_last": latency.LateHoldLast, "catchup_chained": latency.CatchUpChained,
     "catchup_straight": latency.CatchUpStraight,
 }
-DEFAULT_PANELS = [
+# Week 6 laptop setup (README video). ms are measured on the laptop (docs/npu/results.jsonl):
+# small model 35.9 ms/frame; NPU 288x512 every frame 28 ms (live latency p50); NPU 384x640
+# keyframe 41.6 ms per call and 17.6 ms/frame serial at N=3, so 5.5 ms per in-between frame.
+# mj = whole-laptop energy per frame on battery above idle (docs/energy/energy.json).
+NPU_PANELS = [
+    "tiny label='YOLO11n every frame (CPU)' short='Small (CPU)' mj=1009",
+    "heavy cache=yolo11m-seg_288x512_int8_npu@npu key_ms=28 label='YOLO11m on NPU, every frame (live)' "
+    "short='NPU every frame' mj=326",
+    "keyframe_lab.lean:LeanChained n=3 preset=ultrafast scale=1 roi=True cache=yolo11m-seg_384x640_int8_npu@npu "
+    "key_ms=41.6 cheap_ms=5.5 label='YOLO11m on NPU every 3rd + flow (recorded)' short='NPU every 3rd' mj=170",
+]
+NPU_NOTE = ("laptop (Ryzen AI 7 350): ms = measured per frame, serial; "
+            "mJ = whole-laptop energy per frame on battery (docs/energy)")
+CPU_NOTE = "compute = calls x median ms per call on a 4-core CPU (docs/bench, docs/lean)"
+# Week 5 cloud CPU setup (the README video before week 6).
+CPU_PANELS = [
     "heavy label='Big model every frame (YOLO11x-seg)' short='Big model'",
     "tiny label='Small model every frame (YOLO11n-seg)' short='Small model'",
     # week 5 best (docs/lean): YOLO11m-seg INT8 384x640 on every 3rd frame, DIS ultrafast in the
@@ -92,6 +109,7 @@ class Panel:
     frame_ms: list = field(default_factory=list)  # cost-model ms spent on each frame
     breakdown: dict = field(default_factory=dict)  # avg ms/frame per call type
     ms_per_frame: float = 0.0
+    mj_per_frame: float | None = None  # measured energy per frame (docs/energy), flat
 
     short_label: str | None = None
 
@@ -111,7 +129,7 @@ def parse_spec(spec: str):
             kw[k] = v
     label = kw.pop("label", None)
     flow = kw.pop("flow", None)
-    opts = {k: kw.pop(k) for k in ("cache", "key_ms", "cheap_ms", "short") if k in kw}
+    opts = {k: kw.pop(k) for k in ("cache", "key_ms", "cheap_ms", "short", "mj") if k in kw}
     if name in REGISTRY:
         cls = REGISTRY[name]
     else:
@@ -165,7 +183,8 @@ def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict, run
         unit = {"heavy": c.heavy_ms, "tiny": c.tiny_ms, "flow": c.flow_ms, "warp": c.warp_ms, "refine": c.refine_ms}
         cheap = opts.get("cheap_ms")
         oracle = strategies.Oracle(key_masks, tiny.masks, frames, store)
-        p = Panel(spec, label, flow, strat, SERIES[i % len(SERIES)], short_label=opts.get("short"))
+        p = Panel(spec, label, flow, strat, SERIES[i % len(SERIES)], short_label=opts.get("short"),
+                  mj_per_frame=float(opts["mj"]) if "mj" in opts else None)
         prev = {k: 0 for k in unit}
         spent = {name: 0.0 for _, name in CALLS} | {"keyframe": 0.0, "flow+warp": 0.0}
         for t, (m, info) in enumerate(strat.run(oracle)):
@@ -265,7 +284,7 @@ def _plot(canvas, texts, fonts, box, title, series, t, T, ymax, yfmt, log=False,
         lx += int(fonts.small.getlength(txt)) + 32
 
 
-def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys):
+def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys, note):
     h0, w0 = frames.shape[1:3]
     ph = int(round(pw * h0 / w0))
     head = 44
@@ -277,7 +296,9 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys):
     canvas = np.zeros((H, W, 3), np.uint8)
     canvas[:] = bgr(SURFACE)
     texts = []
-    big = next((p.ms_per_frame for p in panels if isinstance(p.strategy, strategies.HeavyEveryFrame)), None)
+    big = next((p.ms_per_frame for p in panels
+                if isinstance(p.strategy, strategies.HeavyEveryFrame) and "cache=" not in p.spec), None)
+    energy = all(p.mj_per_frame is not None for p in panels)
     for i, p in enumerate(panels):
         x = i * pw
         img = overlay(frames[t], p.masks[t], p.color, gt[t])
@@ -286,6 +307,8 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys):
         texts.append(((x + 28, 8), p.label, fonts.title, TEXT))
         parts = " + ".join(f"{k} {v:.0f}" for k, v in p.breakdown.items()) if len(p.breakdown) > 1 else ""
         sub = f"avg {p.ms_per_frame:.0f} ms/frame" + (f" = {parts}" if parts else "")
+        if p.mj_per_frame is not None:
+            sub += f"  ·  {p.mj_per_frame:.0f} mJ/frame"
         if big and p.ms_per_frame < big * 0.99:
             sub += f"  ·  {big / p.ms_per_frame:.1f}x cheaper than big"
         texts.append(((x + 10, 27), sub, fonts.small, TEXT2))
@@ -310,15 +333,21 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys):
           t, T, 1.0, lambda v: f"{v:.1f}", ticks=ticks, ylabels=(0, 0.25, 0.5, 0.75, 1.0))
     # row 2: resources, two charts side by side (different units, so never one dual-axis chart)
     y += GRAPH_H
-    cum = [np.cumsum(p.frame_ms) / 1000 for p in panels]
+    if energy:  # whole-laptop energy above idle, on battery, mean per frame (docs/energy)
+        cum = [np.arange(1, T + 1) * p.mj_per_frame / 1000 for p in panels]
+        right, unit = "Energy so far, joules (whole laptop, on battery, above idle)", "J"
+    else:
+        cum = [np.cumsum(p.frame_ms) / 1000 for p in panels]
+        right, unit = "Total compute so far, seconds", "s"
     cmax = max(float(c[-1]) for c in cum) * 1.05
     top = max(max(p.frame_ms) for p in panels)
-    _plot(canvas, texts, fonts, (0, y, W // 2, y + GRAPH_H), "Compute per frame, ms (log scale)",
+    _plot(canvas, texts, fonts, (0, y, W // 2, y + GRAPH_H),
+          "Time per frame, ms (log scale)" if energy else "Compute per frame, ms (log scale)",
           [(p.color, p.frame_ms, p.short, f"{p.frame_ms[t]:.0f}") for p in panels],
           t, T, max(1000.0, top * 1.1), lambda v: f"{v:g}", log=True, ticks=ticks, ylabels=(1, 10, 100, 1000))
     step = 10 ** np.floor(np.log10(cmax / 2))
-    _plot(canvas, texts, fonts, (W // 2, y, W, y + GRAPH_H), "Total compute so far, seconds",
-          [(p.color, list(c), p.short, f"{c[t]:.1f} s") for p, c in zip(panels, cum)],
+    _plot(canvas, texts, fonts, (W // 2, y, W, y + GRAPH_H), right,
+          [(p.color, list(c), p.short, f"{c[t]:.1f} {unit}") for p, c in zip(panels, cum)],
           t, T, cmax, lambda v: f"{v:g}", ticks=ticks, ylabels=tuple(np.arange(0, cmax, step * (2 if cmax / step > 6 else 1))))
     cv2.line(canvas, (W // 2, y + 8), (W // 2, y + GRAPH_H - 8), bgr(GRID), 1)
 
@@ -327,7 +356,7 @@ def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys):
     for xy, txt, font, fill in texts:
         d.text(xy, txt, font=font, fill=fill)
     foot = f"DAVIS 2017 '{seq}'  ·  frame {t + 1}/{T}  ·  {speed:g}x speed  ·  " \
-           f"compute = calls x median ms per call on a 4-core CPU (docs/bench, docs/lean)  ·  grey ticks = {tick_name} keyframes"
+           f"{note}  ·  grey ticks = {tick_name} keyframes"
     d.text((44, H - 20), foot, font=fonts.small, fill=TEXT2)
     return np.asarray(im)[..., ::-1].copy()
 
@@ -355,8 +384,11 @@ def main():
     ap.add_argument("--seq", nargs="+", default=["parkour"])
     ap.add_argument("--gt", default="person", choices=["person", "all"],
                     help="person: DAVIS objects the big model calls people (as in the eval); all: every object")
-    ap.add_argument("--panel", action="append", help="strategy spec, repeatable (default: big / small / keyframe N=8)")
-    ap.add_argument("--bench", default="docs/bench/bench.json")
+    ap.add_argument("--preset", default="npu", choices=["npu", "cpu"],
+                    help="default panels, bench and footer: npu = week 6 laptop (README), cpu = week 5 cloud CPU")
+    ap.add_argument("--panel", action="append", help="strategy spec, repeatable (replaces the preset's panels)")
+    ap.add_argument("--bench", help="per-call ms (default: docs/video/bench_laptop.json or docs/bench/bench.json)")
+    ap.add_argument("--note", help="footer text saying where the ms (and mJ) come from")
     ap.add_argument("--speed", type=float, default=0.5, help="playback speed vs the clip's 24 fps")
     ap.add_argument("--panel-width", type=int, default=480)
     ap.add_argument("--out", default="docs/video/keyframe.mp4")
@@ -366,9 +398,12 @@ def main():
     ap.add_argument("--gif-seqs", nargs="*", help="only these clips go in the GIF (default: the first)")
     a = ap.parse_args()
 
+    npu = a.preset == "npu"
+    a.bench = a.bench or ("docs/video/bench_laptop.json" if npu else "docs/bench/bench.json")
+    a.note = a.note or (NPU_NOTE if npu else CPU_NOTE)
     bench = json.loads(Path(a.bench).read_text())
     cost = CostModel(bench["heavy_ms"], bench["tiny_ms"], 0.0, bench["warp_ms"], bench.get("refine_ms", 0.0))
-    specs = a.panel or DEFAULT_PANELS
+    specs = a.panel or (NPU_PANELS if npu else CPU_PANELS)
     fonts = Fonts()
     tmp = Path(tempfile.mkdtemp())
     seg_files, gif_files, summary = [], [], []
@@ -382,7 +417,7 @@ def main():
         clip_dir = tmp / f"{si:02d}_{seq}"
         clip_dir.mkdir()
         n = 0
-        first = compose(0, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys)
+        first = compose(0, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys, a.note)
         card = title_card(first.shape, [f"DAVIS 2017: {seq}", f"{len(frames)} frames at {fps:g} fps, shown at {a.speed:g}x",
                                          "white outline = DAVIS hand label, colored fill = each method's mask"], fonts)
         for _ in range(int(out_fps * 1.2)):
@@ -390,7 +425,7 @@ def main():
             n += 1
         n_card = n
         for t in range(len(frames)):
-            img = first if t == 0 else compose(t, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys)
+            img = first if t == 0 else compose(t, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys, a.note)
             cv2.imwrite(str(clip_dir / f"{n:05d}.png"), img)
             n += 1
         for _ in range(int(out_fps * 1.5)):  # hold the finished graph
@@ -409,7 +444,9 @@ def main():
         row = {"seq": seq, **{p.label: {"mean_iou": round(float(np.nanmean(p.ious)), 3),
                                         "ms_per_frame": round(p.ms_per_frame, 1),
                                         "ms_per_frame_by_call": {k: round(v, 1) for k, v in p.breakdown.items()},
-                                        "max_frame_ms": round(max(p.frame_ms), 1)} for p in panels}}
+                                        "max_frame_ms": round(max(p.frame_ms), 1),
+                                        **({"mj_per_frame": p.mj_per_frame} if p.mj_per_frame is not None else {})}
+                          for p in panels}}
         summary.append(row)
         print(json.dumps(row), flush=True)
 
