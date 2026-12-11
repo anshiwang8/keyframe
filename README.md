@@ -4,9 +4,9 @@
 
 [Results](#results) · [Method](#method) · [Trade-offs](#engineering-decisions-and-trade-offs) · [Limitations](#limitations-and-failure-cases) · [Reproduce](#reproducing-the-results) · [Write-up by stage](#documentation)
 
-![Side-by-side masks on DAVIS motocross-jump and parkour, with live IoU, time and energy graphs](docs/video/keyframe.gif)
+![Side-by-side masks on DAVIS motocross-jump, parkour and soccerball, with live IoU, time and energy graphs](docs/video/keyframe.gif)
 
-<sub>Left: YOLO11n-seg on every frame (CPU). Middle: YOLO11m-seg INT8 on every frame (NPU). Right: YOLO11m-seg INT8 on every 3rd frame (NPU), DIS optical flow in between. White outline: DAVIS hand label. Clips: `motocross-jump` (the small model loses the rider) and `parkour` (the small model is slightly ahead). Full video with four clips: [`keyframe.mp4`](docs/video/keyframe.mp4).</sub>
+<sub>Left: YOLO11n-seg on every frame (CPU). Middle: YOLO11m-seg INT8 on every frame (NPU). Right: YOLO11m-seg INT8 on every 3rd frame (NPU), DIS optical flow in between. White outline: DAVIS hand label. Clips: `motocross-jump` (the small model loses the rider), `parkour` (the small model is slightly ahead) and `soccerball` (the small model loses the ball). Full video with four person clips: [`keyframe.mp4`](docs/video/keyframe.mp4).</sub>
 
 Cutting a person out of video, for background blur in a call or masking in an editor, needs a
 segmentation mask on every frame. Small models are fast but drop people on hard frames; larger
