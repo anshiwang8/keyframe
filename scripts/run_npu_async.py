@@ -67,10 +67,21 @@ def build(spec, threads):
         torch.set_num_threads(threads)
         m = YoloPersonSegmenter(spec.get("weights", "weights/yolo11n-seg.pt"), imgsz=spec.get("imgsz", 640))
 
+        snap = None
+        if spec.get("snap"):  # same guided-filter edge snap as mode "eff" (reference row only)
+            from keyframe_lab.eff import EffChained
+
+            snap = EffChained(1, snap=spec["snap"], snap_r=spec.get("snap_r", 8))
+
         class Every:
             def run(self, frames):
+                import cv2
+
                 for f in frames:
-                    yield m(f).mask, {}
+                    mk = m(f).mask
+                    if snap is not None:
+                        mk = snap._snap_full(mk.astype(np.float32), cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)) > 0.5
+                    yield mk, {}
 
             def close(self):
                 pass
