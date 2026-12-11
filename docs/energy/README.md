@@ -20,6 +20,11 @@ Idle baseline: package 15.3 W, whole system 23.3 W.
 | **NPU m INT8 384x640, N=3, recorded (async look-ahead)** | 3 | 15.8 | 0.762 | **170 ± 16** | **122 ± 8** | 34.1 | 23.1 | 0.90 | 3.0 |
 | CPU keyframe (week 5 best): m INT8 384x640, N=3, recorded | 3 | 32.1 | 0.766 | 480 ± 10 | 389 ± 22 | 38.3 | 27.4 | 0.00 | 3.2 |
 
+CPU cores in this table use the count from before the 2026-12-11 fix, which also included
+work between clips and usually ran about 0.2 cores high, up to 0.8; plugged-in re-measurements are in
+[`docs/npu/README.md`](../npu/README.md). Energy is unaffected: it was always averaged over
+the clips' own time windows.
+
 - **Live: the NPU every frame takes 3.1x less energy per frame than the small model** (326 vs
   1009 mJ for the whole laptop, 215 vs 760 for the chip), with better IoU (0.771 vs 0.756).
 - **Battery power limits hurt the small model, not the NPU.** The small model through PyTorch
