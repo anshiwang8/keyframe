@@ -132,6 +132,7 @@ class EffChained:
     ego: str | None = None
     refiner: object = None  # RefinerLite on the output (the chain itself stays unrefined)
     refiner_tag: str = ""
+    refiner_path: str | None = None  # load a RefinerLite (ONNX Runtime, CPU) by path, e.g. for render_video specs
     label: str = ""
     name: str = "eff"
     _grid: tuple = field(default=None, repr=False)
@@ -253,6 +254,11 @@ class EffChained:
     # ------------------------------------------------------------------ strategy loop
     def run(self, oracle):
         self.flow = Dis(self.preset, self.scale, self.vr, self.ocl)
+        if self.refiner_path and self.refiner is None:
+            from .refiner_lite import RefinerLite
+
+            self.refiner = RefinerLite.load(self.refiner_path, onnx=True)
+            self.refiner_tag = self.refiner_tag or self.refiner_path
         homs = getattr(oracle, "homs", None)
         soft = anchor_g = prev_g = None
         H_acc = np.eye(3)  # anchor -> previous frame

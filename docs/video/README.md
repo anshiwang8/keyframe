@@ -4,16 +4,17 @@
 call-counting oracle as the evaluation, so each video shows exactly what was scored. No model
 runs here; only DIS flow is computed (seconds per clip).
 
-The README videos use the week 6 laptop setup (`--preset npu`, the default):
+The README videos use the week 7 laptop setup (`--preset npu`, the default):
 
 | Panel | Masks from | ms/frame shown | mJ/frame shown |
 |---|---|---|---|
-| YOLO11n every frame, CPU | `yolo11n-seg.npz` | 35.9 (laptop, plugged in) | 1009 (live, battery) |
-| YOLO11m INT8 every frame, NPU, 288x512 | `yolo11m-seg_288x512_int8_npu@npu.npz` | 28 (live latency p50) | 326 |
-| YOLO11m INT8 every 3rd frame + DIS ultrafast in the mask's box, NPU, 384x640 | `yolo11m-seg_384x640_int8_npu@npu.npz` | 41.6 on keyframes, 5.5 between (17.6 avg, serial) | 170 (recorded) |
+| YOLO11n every frame, CPU | `yolo11n-seg.npz` | 35.9 (laptop, plugged in) | 977 (live, battery) |
+| YOLO11m INT8 every frame, NPU, 288x512 | `yolo11m-seg_288x512_int8_npu@npu.npz` | 33 (live latency p50) | 309 |
+| YOLO11m INT8 every 3rd frame + DIS ultrafast in the mask's box + edge snap + refiner, NPU, 288x512 | same cache, replayed through `keyframe_lab.eff:EffChained` | 33 on keyframes, 4.3 between (3.7 CPU flow + snap, 0.6 NPU refiner) | 234 (live, battery) |
 
-The ms come from `docs/npu/results.jsonl` and `docs/npu/live.jsonl`, the energy from
-`docs/energy/energy.json`. Energy is a flat per-frame average, so the energy graph is a
+The ms come from `docs/eff/energy.json`, `docs/eff/offline.csv` and `docs/eff/refiner_npu.json`,
+the energy from `docs/eff/energy.json` (one battery session). The video replays the refiner's
+FP32 ONNX copy on the CPU; the live runs used its INT8 copy on the NPU. Energy is a flat per-frame average, so the energy graph is a
 straight line per panel. The IoU in each video is computed from the cached masks against the
 DAVIS labels, and matches the per-clip numbers in [`docs/npu/per_clip.csv`](../npu/per_clip.csv)
 for the every-frame panels.

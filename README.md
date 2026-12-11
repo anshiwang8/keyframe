@@ -6,7 +6,7 @@
 
 ![Side-by-side masks on DAVIS motocross-jump, parkour and soccerball, with live IoU, time and energy graphs](docs/video/keyframe.gif)
 
-<sub>Left: YOLO11n-seg on every frame (CPU). Middle: YOLO11m-seg INT8 on every frame (NPU). Right: YOLO11m-seg INT8 on every 3rd frame (NPU), DIS optical flow in between. White outline: DAVIS hand label. Clips: `motocross-jump` (the small model loses the rider), `parkour` (the small model is slightly ahead) and `soccerball` (the small model loses the ball). Full video with four person clips: [`keyframe.mp4`](docs/video/keyframe.mp4).</sub>
+<sub>Left: YOLO11n-seg on every frame (CPU). Middle: YOLO11m-seg INT8 on every frame (NPU). Right: YOLO11m-seg INT8 on every 3rd frame (NPU), DIS optical flow in between, masks snapped to image edges, plus a small refiner on the NPU (the week 7 live setup). White outline: DAVIS hand label. Clips: `motocross-jump` (the small model loses the rider; the keyframe setup also drops here), `parkour` (all three close) and `soccerball` (the small model loses the ball). Full video with four person clips: [`keyframe.mp4`](docs/video/keyframe.mp4).</sub>
 
 Cutting a person out of video, for background blur in a call or masking in an editor, needs a
 segmentation mask on every frame. Small models are fast but drop people on hard frames; larger
@@ -19,12 +19,26 @@ every few frames, cheap motion-based ones in between.
 Every configuration was scored on all 36 DAVIS 2017 clips that contain people (2,410 frames)
 against DAVIS's hand-drawn masks, and timed, profiled and power-logged on the laptop.
 
-| | YOLO11n, every frame, CPU | YOLO11m INT8, every frame, NPU |
-|---|---|---|
-| Accuracy (IoU vs DAVIS) | 0.756 | **0.771** |
-| Latency at 30 fps, p50 / p95 | 79 / 325 ms, falls behind | **28 / 32 ms** |
-| CPU cores busy | 7.9 | **1.2** |
-| Energy per frame, on battery | 1009 mJ | **326 mJ** |
+**Best live setup (week 7):** YOLO11m INT8 on the NPU on every 3rd frame, DIS flow in between,
+every mask snapped to image edges with a guided filter, and a 16k-parameter refiner on the NPU.
+It matches the big model's live accuracy with a third of its calls and less energy, and beats
+the small model on every measure, even when the small model gets the same edge snapping.
+
+| Live, 30 fps, on battery | IoU | p10 | Energy / frame | CPU cores | Latency p50 / p95 |
+|---|---|---|---|---|---|
+| **YOLO11m every 3rd frame + flow + snap + refiner, NPU** | **0.791** | **0.655** | **234 mJ** | **1.1** | **27 / 186 ms** |
+| YOLO11m every frame + snap, NPU | 0.791 | 0.656 | 344 mJ | 1.4 | 55 / 423 ms |
+| YOLO11m every frame, NPU | 0.771 | 0.641 | 309 mJ | 1.3 | 33 / 58 ms |
+| YOLO11n every frame + snap, CPU | 0.774 | 0.619 | 1111 mJ | 7.7 | falls behind |
+| YOLO11n every frame, CPU | 0.756 | 0.605 | 977 mJ | 7.7 | falls behind |
+
+So keyframing now pays off live too: same IoU as the big model on every frame at 32% less
+energy than that config with snapping (24% less than without it), and about a quarter of the
+small model's energy at higher accuracy. Caveats: one laptop, DAVIS clips replayed at 30 fps
+(ground-level footage, plus a simulated drone-shake test), not tested on a drone. The refiner was
+trained on 28 of the 36 clips; on the 8 held-out clips this setup scores 0.800 vs 0.802 for the
+big model on every frame. Keyframes still block the loop, hence the 186 ms p95 latency. Details:
+[`docs/eff`](docs/eff/README.md).
 
 The baseline is the small model as most people would run it: PyTorch on the CPU. Moved to the
 NPU as INT8 it gets faster but loses accuracy, scoring 0.741 IoU at 384x640 (0.727 at
@@ -32,7 +46,8 @@ NPU as INT8 it gets faster but loses accuracy, scoring 0.741 IoU at 384x640 (0.7
 288x512 input).
 
 For recorded video, running YOLO11m on the NPU on every 3rd frame with flow in between takes
-**14.7 ms and 170 mJ per frame** at 0.762 IoU, the fastest and cheapest setup measured.
+**14.7 ms and 170 mJ per frame** at 0.762 IoU, the fastest and cheapest setup measured before
+week 7 (that run had no edge snapping or refiner).
 
 ## Contents
 
@@ -115,6 +130,29 @@ HWiNFO sensor logs; mean ± spread of 3 runs in rotated order
 
 On battery the small model slows from 35.9 to 63.6 ms per frame and falls further behind a 30
 fps camera; the NPU configurations barely change (recorded, every 3rd frame: 14.7 to 15.8 ms).
+
+### Week 7: edge snapping and an NPU refiner
+
+Same battery method as above, 2 runs per config in rotated order, 120 s idle baseline, run on
+2026-12-11 ([`docs/eff`](docs/eff/README.md#energy-on-battery)). Net energy isn't comparable
+across sessions (the idle baseline moves), so compare these rows with each other, not with the
+table above.
+
+| On battery, live 30 fps | IoU | Energy / frame | CPU package / frame | NPU / frame |
+|---|---|---|---|---|
+| **YOLO11m every 3rd frame + flow + snap + NPU refiner** | **0.791** | **234 mJ** (226 / 242) | **145 mJ** | 22 mJ |
+| YOLO11m every frame, NPU | 0.771 | 309 mJ (301 / 317) | 194 mJ | 36 mJ |
+| YOLO11m every frame + snap, NPU | 0.791 | 344 mJ (327 / 361) | 225 mJ | 38 mJ |
+| YOLO11n every frame, CPU | 0.756 | 977 mJ (1007 / 947) | 750 mJ | 0 |
+| YOLO11n every frame + snap, CPU | 0.774 | 1111 mJ (1114 / 1107) | 796 mJ | 0 |
+
+What made the difference: a guided filter (radius 8) that snaps the NPU model's soft,
+upsampled mask edges and every warped mask onto image edges (+0.020 IoU on every frame, 1.7 ms
+of one core), and the week 5 refiner retrained on the snapped chain with DAVIS labels and run
+as INT8 on the NPU (0.6 ms per call). Forward-backward checks, slower DIS presets,
+lower-resolution flow, adaptive keyframe triggers, feature-based stabilization and DIS on the
+iGPU were all tested and lost. Under simulated drone shake, pre-warping with a gyro adds up to
++0.03 IoU.
 
 ### Per clip
 
@@ -290,8 +328,9 @@ per-clip decisions: [`docs/week2/sequences.csv`](docs/week2/sequences.csv).
 | 288x512 input for live, 384x640 for recorded | One NPU call drops from about 38 to 29 ms, under the 33 ms budget | 0.781 to 0.771 IoU on every frame |
 | Flow only inside the mask's grown box | At N=8, flow and warp went from 3.5 to 1.6 ms (ultrafast) and IoU went up slightly (0.709 to 0.714) | A person who appears outside the box is missing until the next keyframe |
 | DIS ultrafast at full resolution | With the box, it matches full-frame DIS medium at a tenth of the time | Downscaling the flow further saved little and cost 0.02 to 0.03 IoU, so it stays at full resolution |
-| Fixed every-N keyframe schedule | Learned and drift triggers didn't beat it | No early keyframe on a scene cut or sudden motion |
-| No refiner in the final pipeline | The lite refiner adds 0.001 IoU at N=4, and the final configs use N of 1 to 3 | Drift between keyframes is left uncorrected |
+| Fixed every-N keyframe schedule | Learned, drift, area, motion and flow-consistency triggers didn't beat it (weeks 4, 5, 7) | No early keyframe on a scene cut or sudden motion |
+| Guided-filter edge snap on every mask (week 7) | +0.020 IoU on every frame, +0.019 at N=3, for 1.7 ms of one core | Can pull an edge onto a strong background edge next to the person |
+| Refiner retrained on the snapped chain, INT8 on the NPU (week 7) | +0.004 to +0.016 IoU on held-out clips for 0.6 ms of NPU per frame; the week 5 refiner wasn't worth it without the snap | One more model to keep in sync with the snap settings: trained on unsnapped masks it hurts |
 | Blocking live pipeline instead of catch-up | 0.761 vs 0.703 IoU at 30 fps with N=2 | Latency follows the NPU call on keyframes (p95 34 ms) |
 | ONNX Runtime with OpenCV/NumPy pre- and post-processing, no PyTorch at run time | Less CPU work around each accelerator call | The VitisAI runtime adds about 380 MB, so memory ties the small model |
 
