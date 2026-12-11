@@ -96,6 +96,32 @@ def build(spec, threads):
                 pass
 
         return Sync(), heavy
+    if mode == "eff":  # week 7: keyframes + chained warp with the efficiency levers (keyframe_lab/eff.py)
+        from keyframe_lab.eff import EffChained, EffPipeline
+
+        cfg = EffChained(spec.get("n", 2), preset, float(scale or 1), roi, snap=spec.get("snap"),
+                         snap_r=spec.get("snap_r", 8), snap_key=spec.get("snap_key", False), gate=spec.get("gate"))
+        ref = None
+        if spec.get("refiner"):
+            from keyframe_lab.refiner_lite import RefinerLite
+
+            ref = RefinerLite.load(spec["refiner"], onnx=True)
+            if spec.get("refiner_device", "cpu") != "cpu":
+                from keyframe_lab.ort_seg import make_session
+
+                ref._ort = make_session(spec["refiner_onnx"], spec["refiner_device"])
+        p = EffPipeline(heavy, cfg, ref)
+
+        class Eff:
+            def run(self, frames):
+                p.reset()
+                for f in frames:
+                    yield p.step(f)
+
+            def close(self):
+                pass
+
+        return Eff(), heavy
     if mode == "async":
         from keyframe_lab.npu_async import AsyncKeyframePipeline
 

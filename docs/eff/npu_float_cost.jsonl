@@ -1,0 +1,2 @@
+{"model": "weights/yolo11m-seg_384x640_int8.onnx", "providers": ["VitisAIExecutionProvider", "CPUExecutionProvider"], "ms_p50": 21.895999999742344, "ms_p95": 23.020449999739867, "cpu_ms_per_call": 8.28125, "cpu_cores_busy": 0.8327399197242066}
+{"model": "weights/yolo11m-seg_384x640_int8_npu.onnx", "providers": ["VitisAIExecutionProvider", "CPUExecutionProvider"], "ms_p50": 52.97315000052549, "ms_p95": 59.218395000516466, "cpu_ms_per_call": 36.875, "cpu_cores_busy": 1.5306180052313267}

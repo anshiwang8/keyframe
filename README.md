@@ -427,6 +427,7 @@ Every module and script, one line each: [code map](docs/reproduce.md#code-map).
 | Week 5 | How cheap can flow and the keyframe model get on a CPU? | [`docs/lean`](docs/lean/README.md) |
 | Week 6 | What changes with the keyframe model on the NPU, recorded and live? | [`docs/npu`](docs/npu/README.md) |
 | Week 6 | How much energy per frame, on battery? | [`docs/energy`](docs/energy/README.md) |
+| Week 7 | Which efficiency ideas make keyframing worth it on a drone? | [`docs/eff`](docs/eff/README.md) |
 | | Evaluation protocol and assumptions | [`docs/method.md`](docs/method.md) |
 | | Timing and memory on the cloud CPU | [`docs/bench`](docs/bench/README.md) |
 | | iGPU and NPU setup on Windows | [`docs/laptop.md`](docs/laptop.md) |

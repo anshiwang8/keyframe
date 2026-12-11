@@ -1,0 +1,16 @@
+{
+ "model": "models\\refiner_lite_m288snap.onnx",
+ "int8": "models\\refiner_lite_m288snap_int8.onnx",
+ "providers_npu": [
+  "VitisAIExecutionProvider",
+  "CPUExecutionProvider"
+ ],
+ "cpu_fp32_ms_p50": 1.8225500002699846,
+ "cpu_fp32_ms_p95": 2.2180949996254626,
+ "cpu_int8_ms_p50": 2.6287000000593252,
+ "cpu_int8_ms_p95": 3.0178050003996746,
+ "npu_int8_ms_p50": 0.6011999994370854,
+ "npu_int8_ms_p95": 0.7729400002062901,
+ "npu_vs_fp32_delta_mae": 0.06660420447587967,
+ "fp32_delta_mean_abs": 1.2656277418136597
+}

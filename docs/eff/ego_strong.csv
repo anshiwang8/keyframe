@@ -1,0 +1,37 @@
+label,iou,key_frac,flow_frac,cheap_ms_per_inbetween_frame_1core
+heavy N=1,0.7213,1.0,0.0,0.0
+tiny N=1,0.6708,0.0,0.0,0.0
+tiny+snap r=8 N=1,0.679,0.0,0.0,0.0
+ultrafast@1+roi snap=0.001 r=8 snapkey N=1,0.7303,1.0,0.0,0.0
+ultrafast@1+roi N=2,0.6996,0.5029,0.4971,2.2493
+ultrafast@1+roi ego=klt N=2,0.6949,0.5029,0.4971,23.9756
+ultrafast@1+roi ego=gyro N=2,0.7052,0.5029,0.4971,6.8535
+medium@1+roi N=2,0.7049,0.5029,0.4971,13.0213
+medium@1+roi ego=gyro N=2,0.707,0.5029,0.4971,18.2623
+ultrafast@1+roi snap=0.001 r=8 snapkey N=2,0.7098,0.5029,0.4971,4.4151
+ultrafast@1+roi snap=0.001 ego=gyro r=8 snapkey N=2,0.7156,0.5029,0.4971,8.9068
+ultrafast@1+roi snap=0.001 ego=klt r=8 snapkey N=2,0.7056,0.5029,0.4971,25.6379
+ultrafast@1+roi N=3,0.6776,0.3386,0.6614,2.3364
+ultrafast@1+roi ego=klt N=3,0.6737,0.3386,0.6614,25.126
+ultrafast@1+roi ego=gyro N=3,0.6879,0.3386,0.6614,7.0751
+medium@1+roi N=3,0.6867,0.3386,0.6614,14.0905
+medium@1+roi ego=gyro N=3,0.6907,0.3386,0.6614,18.5272
+ultrafast@1+roi snap=0.001 r=8 snapkey N=3,0.688,0.3386,0.6614,4.595
+ultrafast@1+roi snap=0.001 ego=gyro r=8 snapkey N=3,0.6993,0.3386,0.6614,8.8818
+ultrafast@1+roi snap=0.001 ego=klt r=8 snapkey N=3,0.6849,0.3386,0.6614,27.868
+ultrafast@1+roi N=4,0.6599,0.2535,0.7465,2.6158
+ultrafast@1+roi ego=klt N=4,0.6525,0.2535,0.7465,26.3205
+ultrafast@1+roi ego=gyro N=4,0.6747,0.2535,0.7465,7.5275
+medium@1+roi N=4,0.6741,0.2535,0.7465,13.2156
+medium@1+roi ego=gyro N=4,0.6787,0.2535,0.7465,18.6897
+ultrafast@1+roi snap=0.001 r=8 snapkey N=4,0.6709,0.2535,0.7465,4.6376
+ultrafast@1+roi snap=0.001 ego=gyro r=8 snapkey N=4,0.6875,0.2535,0.7465,9.3205
+ultrafast@1+roi snap=0.001 ego=klt r=8 snapkey N=4,0.6651,0.2535,0.7465,29.1351
+ultrafast@1+roi N=8,0.5964,0.1311,0.8689,2.6192
+ultrafast@1+roi ego=klt N=8,0.5886,0.1311,0.8689,26.7062
+ultrafast@1+roi ego=gyro N=8,0.6245,0.1311,0.8689,7.7829
+medium@1+roi N=8,0.6152,0.1311,0.8689,13.9902
+medium@1+roi ego=gyro N=8,0.6286,0.1311,0.8689,19.6821
+ultrafast@1+roi snap=0.001 r=8 snapkey N=8,0.6084,0.1311,0.8689,4.6085
+ultrafast@1+roi snap=0.001 ego=gyro r=8 snapkey N=8,0.6385,0.1311,0.8689,8.7886
+ultrafast@1+roi snap=0.001 ego=klt r=8 snapkey N=8,0.6017,0.1311,0.8689,27.1762
