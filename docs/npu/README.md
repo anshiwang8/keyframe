@@ -55,6 +55,10 @@ frame through the flows in between.
 | NPU 288x512, N=2, catch-up warp | 0.740 | 0.602 | 5 / 26 ms | 11 / 485 ms | 0.9 | 1163 MB |
 | NPU 256x448, N=2, catch-up warp | 0.731 | 0.593 | 5 / 25 ms | 9 / 433 ms | 0.8 | 1128 MB |
 
+IoU, p10, CPU cores and peak memory in this table are from the 24 fps runs. At 30 fps the blocking
+configs score the same; the catch-up configs drop to 0.702 to 0.724 IoU and use 2.2 to 2.4 cores
+because the main loop falls behind (all rows: `live.jsonl`).
+
 - **Live, the NPU beats the small model on accuracy, latency and CPU, and ties on memory.** The
   big model at 288x512 on every frame, no warping at all: 0.771 vs 0.756 IoU, 28 vs 35 ms
   median latency, 1 core vs 8, 1155 vs 1151 MB. It keeps up at 30 fps (p95 32 ms); the
