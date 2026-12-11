@@ -10,6 +10,7 @@ A fake gyro reports each frame's relative rotation with white noise and a consta
 axis, and `homs_gyro[t]` is the homography that relative rotation implies (frame t-1 -> t).
 Everything is seeded by the clip name and level, so every script renders the same frames.
 """
+
 from __future__ import annotations
 
 import zlib
@@ -71,7 +72,9 @@ def intrinsics(w, h):
     return K, Ko
 
 
-def render(seq: str, level: str, frames: np.ndarray, gt: np.ndarray, fps: float = 24.0, blur: bool = True):
+def render(
+    seq: str, level: str, frames: np.ndarray, gt: np.ndarray, fps: float = 24.0, blur: bool = True
+):
     """-> frames_out (T,H,W,3) uint8, gt_out (T,H,W) bool, homs_gyro (T,3,3), homs_true (T,3,3)."""
     T, h, w = frames.shape[:3]
     tr = Trajectory(seq, level, T, fps)

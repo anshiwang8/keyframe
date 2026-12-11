@@ -36,6 +36,7 @@ iGPU's own allocations live in shared system memory owned by the driver, so Dire
 buffers mostly do not show in the process figure; read "Shared GPU memory" in Task Manager
 if that matters.
 """
+
 import argparse
 import json
 import os
@@ -118,6 +119,7 @@ def pct(v, q):
 
 
 def run(a):
+    import cv2
     import pandas as pd
     import psutil
 
@@ -125,8 +127,6 @@ def run(a):
     from keyframe_lab.masks import iou
     from keyframe_lab.online import AsyncCatchUp
     from keyframe_lab.ort_seg import OrtSegmenter
-
-    import cv2
 
     if a.cv_threads:
         cv2.setNumThreads(a.cv_threads)
@@ -159,16 +159,28 @@ def run(a):
         if eng is None:
             r = seg(frame)
             out, stale = r.mask, r.mask
-            row.update(landed=True, heavy_ms=r.ms, heavy_pre_ms=r.pre_ms, heavy_run_ms=r.run_ms,
-                       heavy_post_ms=r.post_ms, latency_frames=0)
+            row.update(
+                landed=True,
+                heavy_ms=r.ms,
+                heavy_pre_ms=r.pre_ms,
+                heavy_run_ms=r.run_ms,
+                heavy_post_ms=r.post_ms,
+                latency_frames=0,
+            )
         else:
             out, stale, info = eng.step(frame)
             row.update(flow_ms=info.parts.get("flow", 0.0), landed=info.keyframe)
             if info.keyframe and heavy.last is not None:
                 r = heavy.last
-                row.update(heavy_ms=r.ms, heavy_pre_ms=r.pre_ms, heavy_run_ms=r.run_ms, heavy_post_ms=r.post_ms,
-                           heavy_cpu_ms=heavy.cpu_ms, latency_frames=eng.last_latency_frames,
-                           buffer_mb=eng.buffer_bytes / 2**20)
+                row.update(
+                    heavy_ms=r.ms,
+                    heavy_pre_ms=r.pre_ms,
+                    heavy_run_ms=r.run_ms,
+                    heavy_post_ms=r.post_ms,
+                    heavy_cpu_ms=heavy.cpu_ms,
+                    latency_frames=eng.last_latency_frames,
+                    buffer_mb=eng.buffer_bytes / 2**20,
+                )
         row["step_ms"] = (time.perf_counter() - w0) * 1e3
         row["main_cpu_ms"] = (time.thread_time() - c0) * 1e3
         if gt is not None and out is not None:
@@ -188,15 +200,27 @@ def run(a):
     first = landed.t.min() if len(landed) else len(df)
     scored = df[df.t >= first]  # before the first heavy result there is no mask
     summary = {
-        "config": name, "model": Path(a.model).stem, "device": a.device, "mode": "every_frame" if a.every_frame else "async_catchup",
-        "providers": seg.providers, "input_hw": list(seg.in_hw), "session_load_s": seg.load_s,
-        "flow": a.flow, "fps": a.fps, "frames": len(df), "wall_s": wall,
-        "step_ms_p50": pct(df.step_ms, 50), "step_ms_p95": pct(df.step_ms, 95),
-        "main_cpu_ms_p50": pct(df.main_cpu_ms, 50), "main_cpu_ms_mean": float(df.main_cpu_ms.mean()),
+        "config": name,
+        "model": Path(a.model).stem,
+        "device": a.device,
+        "mode": "every_frame" if a.every_frame else "async_catchup",
+        "providers": seg.providers,
+        "input_hw": list(seg.in_hw),
+        "session_load_s": seg.load_s,
+        "flow": a.flow,
+        "fps": a.fps,
+        "frames": len(df),
+        "wall_s": wall,
+        "step_ms_p50": pct(df.step_ms, 50),
+        "step_ms_p95": pct(df.step_ms, 95),
+        "main_cpu_ms_p50": pct(df.main_cpu_ms, 50),
+        "main_cpu_ms_mean": float(df.main_cpu_ms.mean()),
         "over_budget_frac": float((df.step_ms > budget).mean()),
         "flow_ms_p50": pct(df.get("flow_ms", []), 50),
-        "heavy_ms_p50": pct(landed.heavy_ms, 50), "heavy_ms_p95": pct(landed.heavy_ms, 95),
-        "heavy_run_ms_p50": pct(landed.heavy_run_ms, 50), "heavy_pre_ms_p50": pct(landed.heavy_pre_ms, 50),
+        "heavy_ms_p50": pct(landed.heavy_ms, 50),
+        "heavy_ms_p95": pct(landed.heavy_ms, 95),
+        "heavy_run_ms_p50": pct(landed.heavy_run_ms, 50),
+        "heavy_pre_ms_p50": pct(landed.heavy_pre_ms, 50),
         "heavy_post_ms_p50": pct(landed.heavy_post_ms, 50),
         "heavy_cpu_ms_p50": pct(landed.get("heavy_cpu_ms", []), 50),
         "heavy_per_s": len(landed) / wall,
@@ -204,14 +228,18 @@ def run(a):
         "buffer_mb_max": float(df["buffer_mb"].max()) if "buffer_mb" in df else 0.0,
         # process CPU seconds per wall second: 1.0 = one core busy all the time
         "cpu_cores_busy": ((cpu1.user + cpu1.system) - (cpu0.user + cpu0.system)) / wall,
-        "rss_before_model_mb": rss0, "peak_rss_mb": peak_rss_mb(),
+        "rss_before_model_mb": rss0,
+        "peak_rss_mb": peak_rss_mb(),
         "machine": f"{platform.processor() or platform.machine()} / {platform.system()}",
     }
     if "iou" in scored:
         ne = scored[~scored.gt_empty.astype(bool)]
-        summary |= {"iou_mean": float(scored.iou.mean()), "iou_p10": pct(scored.iou, 10),
-                    "iou_stale_mean": float(scored.iou_stale.mean()),
-                    "iou_mean_nonempty": float(ne.iou.mean()) if len(ne) else float("nan")}
+        summary |= {
+            "iou_mean": float(scored.iou.mean()),
+            "iou_p10": pct(scored.iou, 10),
+            "iou_stale_mean": float(scored.iou_stale.mean()),
+            "iou_mean_nonempty": float(ne.iou.mean()) if len(ne) else float("nan"),
+        }
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary))
 
@@ -224,9 +252,31 @@ def sweep(a):
         configs.append((a.baseline, "cpu", True))
     results = []
     for model, dev, every in configs:
-        cmd = [sys.executable, __file__, "run", "--model", model, "--device", dev, "--fps", str(a.fps),
-               "--loops", str(a.loops), "--flow", a.flow, "--out", a.out, "--target", a.target,
-               "--warmup", str(a.warmup), "--cache-root", a.cache_root, "--cache-dir", a.cache_dir]
+        cmd = [
+            sys.executable,
+            __file__,
+            "run",
+            "--model",
+            model,
+            "--device",
+            dev,
+            "--fps",
+            str(a.fps),
+            "--loops",
+            str(a.loops),
+            "--flow",
+            a.flow,
+            "--out",
+            a.out,
+            "--target",
+            a.target,
+            "--warmup",
+            str(a.warmup),
+            "--cache-root",
+            a.cache_root,
+            "--cache-dir",
+            a.cache_dir,
+        ]
         for k in ("davis", "seq", "clip", "max_frames", "long_side", "ort_threads", "cv_threads"):
             v = getattr(a, k)
             if v is not None:
@@ -234,14 +284,27 @@ def sweep(a):
         if every:
             cmd.append("--every-frame")
         print(">>", model, dev, "every-frame baseline" if every else "async catch-up", flush=True)
-        p = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT)})
+        p = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
+        )
         if p.returncode:
             print(p.stderr[-3000:])
             print(f"!! {model} on {dev} failed, skipping")  # e.g. no NPU stack in this env
             continue
         r = json.loads(p.stdout.strip().splitlines()[-1])
         results.append(r)
-        keys = ("step_ms_p50", "heavy_ms_p50", "heavy_run_ms_p50", "cpu_cores_busy", "iou_mean", "peak_rss_mb")
+        keys = (
+            "step_ms_p50",
+            "heavy_ms_p50",
+            "heavy_run_ms_p50",
+            "cpu_cores_busy",
+            "iou_mean",
+            "peak_rss_mb",
+        )
         print({k: round(r[k], 3) for k in keys if k in r})
     if results:
         df = pd.DataFrame(results)
@@ -258,18 +321,33 @@ def main():
     src.add_argument("--davis", help="DAVIS root")
     src.add_argument("--seq", default="dance-twirl")
     src.add_argument("--clip", help="video file or image folder (no IoU)")
-    src.add_argument("--cache-root", default="runs/davis", help="heavy caches, pick which DAVIS objects are people")
+    src.add_argument(
+        "--cache-root",
+        default="runs/davis",
+        help="heavy caches, pick which DAVIS objects are people",
+    )
     src.add_argument("--max-frames", type=int)
     src.add_argument("--long-side", type=int, help="--clip only")
     p.add_argument("--model", help="run: .onnx heavy model")
     p.add_argument("--models", nargs="+", help="sweep: .onnx heavy models")
     p.add_argument("--device", default="cpu", choices=["cpu", "dml", "npu"])
     p.add_argument("--devices", nargs="+", default=["cpu", "dml", "npu"])
-    p.add_argument("--baseline", help="sweep: small .onnx model run every frame on cpu (comparison only)")
-    p.add_argument("--every-frame", action="store_true", help="run: model on every frame, no flow (baseline row)")
+    p.add_argument(
+        "--baseline", help="sweep: small .onnx model run every frame on cpu (comparison only)"
+    )
+    p.add_argument(
+        "--every-frame",
+        action="store_true",
+        help="run: model on every frame, no flow (baseline row)",
+    )
     p.add_argument("--flow", default="fast@0.5", help="DIS preset[@scale] for the main loop")
     p.add_argument("--fps", type=float, default=30)
-    p.add_argument("--loops", type=int, default=3, help="passes over the clip, alternating forward and backward")
+    p.add_argument(
+        "--loops",
+        type=int,
+        default=3,
+        help="passes over the clip, alternating forward and backward",
+    )
     p.add_argument("--warmup", type=int, default=3)
     p.add_argument("--target", default="person")
     p.add_argument("--ort-threads", type=int, help="ONNX Runtime intra-op threads (cpu device)")

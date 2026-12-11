@@ -3,12 +3,16 @@
 Run as a script in its own process: importing winrt next to onnxruntime can break
 registration of other EPs, so the parent only gets back {ep_name: library_path}.
 """
+
 import json
 
 
 def _get_ep_paths() -> dict:
-    from winui3.microsoft.windows.applicationmodel.dynamicdependency.bootstrap import (
-        InitializeOptions, initialize)
+    # Bootstrap import first, as in Microsoft's Windows ML samples; keep this order.
+    from winui3.microsoft.windows.applicationmodel.dynamicdependency.bootstrap import (  # noqa: I001
+        InitializeOptions,
+        initialize,
+    )
     import winui3.microsoft.windows.ai.machinelearning as winml
 
     eps = {}
@@ -22,8 +26,11 @@ def _get_ep_paths() -> dict:
 
 def register_winml_eps() -> dict:
     """Download (first time) and register Windows ML EPs into this process's ORT."""
-    import subprocess, sys
+    import subprocess
+    import sys
+
     import onnxruntime as ort
+
     out = subprocess.check_output([sys.executable, "-m", "keyframe_lab.winml_eps"], text=True)
     paths = json.loads(out.strip().splitlines()[-1])
     for name, lib in paths.items():

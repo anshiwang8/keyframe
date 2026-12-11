@@ -1,7 +1,8 @@
 """Evaluate Stage 1 baselines from cached masks and write summary + per-frame CSVs.
 
-    python scripts/run_baselines.py runs/vtest
+python scripts/run_baselines.py runs/vtest
 """
+
 import argparse
 from pathlib import Path
 
@@ -25,7 +26,9 @@ assert heavy.masks.shape == tiny.masks.shape, "heavy and tiny caches must cover 
 gt = heavy.masks  # pseudo ground truth = heavy model on every frame
 cost = CostModel(heavy_ms=heavy.median_ms, tiny_ms=tiny.median_ms)
 fps = heavy.meta.fps
-print(f"{len(gt)} frames @ {fps:g} fps | heavy {cost.heavy_ms:.0f} ms, tiny {cost.tiny_ms:.0f} ms (median)")
+print(
+    f"{len(gt)} frames @ {fps:g} fps | heavy {cost.heavy_ms:.0f} ms, tiny {cost.tiny_ms:.0f} ms (median)"
+)
 
 strategies = [HeavyEveryFrame(), TinyEveryFrame()] + [HoldLast(n) for n in range(1, a.max_n + 1)]
 summaries, frames = [], []

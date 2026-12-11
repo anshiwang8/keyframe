@@ -4,6 +4,7 @@ the CPU. Also counts process CPU time per call. Run alone on an idle machine (.v
 
     python scripts/npu_float_cost.py weights/yolo11m-seg_384x640_int8.onnx weights/yolo11m-seg_384x640_int8_npu.onnx
 """
+
 import json
 import sys
 import time
@@ -29,6 +30,15 @@ for path in sys.argv[1:]:
         ts.append(seg(f).ms)
     wall = time.perf_counter() - t_all
     cpu = sum(proc.cpu_times()[:2]) - c0
-    print(json.dumps({"model": path, "providers": seg.providers, "ms_p50": float(np.median(ts)),
-                      "ms_p95": float(np.percentile(ts, 95)), "cpu_ms_per_call": cpu * 1e3 / 200,
-                      "cpu_cores_busy": cpu / wall}))
+    print(
+        json.dumps(
+            {
+                "model": path,
+                "providers": seg.providers,
+                "ms_p50": float(np.median(ts)),
+                "ms_p95": float(np.percentile(ts, 95)),
+                "cpu_ms_per_call": cpu * 1e3 / 200,
+                "cpu_cores_busy": cpu / wall,
+            }
+        )
+    )

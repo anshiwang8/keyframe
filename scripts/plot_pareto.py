@@ -1,7 +1,8 @@
 """IoU vs compute, one line per strategy family.
 
-    python scripts/plot_pareto.py runs/vtest
+python scripts/plot_pareto.py runs/vtest
 """
+
 import argparse
 from pathlib import Path
 
@@ -25,8 +26,13 @@ for name, g in df.groupby("strategy"):
         ax.plot(g.compute_ms_per_s, g[a.metric], marker="o", ms=4, label=name)
         for _, r in g.iterrows():
             if "N" in r and pd.notna(r.N) and int(r.N) in (1, 2, 4, 8, 16):
-                ax.annotate(f"N={int(r.N)}", (r.compute_ms_per_s, r[a.metric]), fontsize=8,
-                            xytext=(4, -10), textcoords="offset points")
+                ax.annotate(
+                    f"N={int(r.N)}",
+                    (r.compute_ms_per_s, r[a.metric]),
+                    fontsize=8,
+                    xytext=(4, -10),
+                    textcoords="offset points",
+                )
     else:
         ax.scatter(g.compute_ms_per_s, g[a.metric], s=50, zorder=3, label=name)
 ax.axvline(1000, color="grey", ls="--", lw=1)

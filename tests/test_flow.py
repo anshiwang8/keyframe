@@ -100,7 +100,9 @@ def test_catchup_with_zero_latency_matches_chained(scene):
 
     frames, gt = scene
     store = FlowStore(frames, DISFlow("medium"))
-    a, _ = evaluate(CatchUpChained(4, 0), Oracle(gt, frames=frames, flows=store), gt, CostModel(1), 10)
+    a, _ = evaluate(
+        CatchUpChained(4, 0), Oracle(gt, frames=frames, flows=store), gt, CostModel(1), 10
+    )
     b, _ = evaluate(WarpChained(4), Oracle(gt, frames=frames, flows=store), gt, CostModel(1), 10)
     assert a["mean_iou"] == pytest.approx(b["mean_iou"])
 
@@ -123,8 +125,16 @@ def test_trigger_fires_more_with_higher_tau(scene):
     store = FlowStore(frames, DISFlow("medium"))
     w = np.zeros(10, np.float32)
     w[0], w[-1] = -0.05, 1.0  # predicted IoU = 1 - 0.05 * since_key
-    calls = [evaluate(ConfChained(trigger=IoUPredictor(w), tau=tau), Oracle(gt, frames=frames, flows=store), gt,
-                      CostModel(1), 10)[0]["heavy_calls"] for tau in (0.7, 0.9)]
+    calls = [
+        evaluate(
+            ConfChained(trigger=IoUPredictor(w), tau=tau),
+            Oracle(gt, frames=frames, flows=store),
+            gt,
+            CostModel(1),
+            10,
+        )[0]["heavy_calls"]
+        for tau in (0.7, 0.9)
+    ]
     assert calls[0] < calls[1]
 
 

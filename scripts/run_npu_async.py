@@ -16,6 +16,7 @@ config processes the same 2,410 frames. cpu_cores_busy is process CPU time over 
 pipeline-only span (JPEG decoding, label loading and IoU scoring between clips are excluded). One config per process (peak working set is per config).
 Run one at a time on an otherwise idle machine. Appends a JSON line to --out.
 """
+
 import argparse
 import json
 import os
@@ -65,7 +66,9 @@ def build(spec, threads):
         from keyframe_lab.models import YoloPersonSegmenter
 
         torch.set_num_threads(threads)
-        m = YoloPersonSegmenter(spec.get("weights", "weights/yolo11n-seg.pt"), imgsz=spec.get("imgsz", 640))
+        m = YoloPersonSegmenter(
+            spec.get("weights", "weights/yolo11n-seg.pt"), imgsz=spec.get("imgsz", 640)
+        )
 
         snap = None
         if spec.get("snap"):  # same guided-filter edge snap as mode "eff" (reference row only)
@@ -80,7 +83,12 @@ def build(spec, threads):
                 for f in frames:
                     mk = m(f).mask
                     if snap is not None:
-                        mk = snap._snap_full(mk.astype(np.float32), cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)) > 0.5
+                        mk = (
+                            snap._snap_full(
+                                mk.astype(np.float32), cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+                            )
+                            > 0.5
+                        )
                     yield mk, {}
 
             def close(self):
@@ -89,7 +97,9 @@ def build(spec, threads):
         return Every(), m
     from keyframe_lab.ort_seg import OrtSegmenter
 
-    heavy = OrtSegmenter(spec["heavy"], spec.get("device", "cpu"), threads=spec.get("ort_threads", threads))
+    heavy = OrtSegmenter(
+        spec["heavy"], spec.get("device", "cpu"), threads=spec.get("ort_threads", threads)
+    )
     preset, _, scale = spec.get("flow", "ultrafast@1+roi").removesuffix("+roi").partition("@")
     roi = spec.get("flow", "ultrafast@1+roi").endswith("+roi")
     if mode == "sync":
@@ -107,11 +117,21 @@ def build(spec, threads):
                 pass
 
         return Sync(), heavy
-    if mode == "eff":  # Stage 7: keyframes + chained warp with the efficiency levers (keyframe_lab/eff.py)
+    if (
+        mode == "eff"
+    ):  # Stage 7: keyframes + chained warp with the efficiency levers (keyframe_lab/eff.py)
         from keyframe_lab.eff import EffChained, EffPipeline
 
-        cfg = EffChained(spec.get("n", 2), preset, float(scale or 1), roi, snap=spec.get("snap"),
-                         snap_r=spec.get("snap_r", 8), snap_key=spec.get("snap_key", False), gate=spec.get("gate"))
+        cfg = EffChained(
+            spec.get("n", 2),
+            preset,
+            float(scale or 1),
+            roi,
+            snap=spec.get("snap"),
+            snap_r=spec.get("snap_r", 8),
+            snap_key=spec.get("snap_key", False),
+            gate=spec.get("gate"),
+        )
         ref = None
         if spec.get("refiner"):
             from keyframe_lab.refiner_lite import RefinerLite
@@ -136,8 +156,14 @@ def build(spec, threads):
     if mode == "async":
         from keyframe_lab.npu_async import AsyncKeyframePipeline
 
-        return AsyncKeyframePipeline(heavy, spec.get("n", 3), preset, float(scale or 1), roi,
-                                     causal=spec.get("causal", False)), heavy
+        return AsyncKeyframePipeline(
+            heavy,
+            spec.get("n", 3),
+            preset,
+            float(scale or 1),
+            roi,
+            causal=spec.get("causal", False),
+        ), heavy
     raise ValueError(mode)
 
 
@@ -145,12 +171,17 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("davis_root")
     p.add_argument("--spec", required=True)
-    p.add_argument("--seqs", nargs="*", help="default: the 36 kept clips in docs/stage2/sequences.csv")
+    p.add_argument(
+        "--seqs", nargs="*", help="default: the 36 kept clips in docs/stage2/sequences.csv"
+    )
     p.add_argument("--run-root", default="runs/davis")
     p.add_argument("--threads", type=int, default=4, help="torch / ORT CPU threads (PR 7 used 4)")
     p.add_argument("--out", default="runs/npu_async/results.jsonl")
-    p.add_argument("--windows", action="store_true",
-                   help="also log each clip's [start, end] in epoch seconds (for power logs, bench_pipeline.py --davis)")
+    p.add_argument(
+        "--windows",
+        action="store_true",
+        help="also log each clip's [start, end] in epoch seconds (for power logs, bench_pipeline.py --davis)",
+    )
     a = p.parse_args()
     spec = json.loads(a.spec)
     if a.threads:
@@ -161,7 +192,11 @@ def main():
     if not seqs:
         import csv
 
-        seqs = [r["seq"] for r in csv.DictReader(open(ROOT / "docs/stage2/sequences.csv")) if r["kept"] == "True"]
+        seqs = [
+            r["seq"]
+            for r in csv.DictReader(open(ROOT / "docs/stage2/sequences.csv"))
+            if r["kept"] == "True"
+        ]
 
     t_load = time.perf_counter()
     pipe, model = build(spec, a.threads)
@@ -199,22 +234,39 @@ def main():
         clip_ious = [iou(m, g) for m, g in zip(outs, gt) if g.any()]
         ious += clip_ious
         print(f"{s}: {np.mean(clip_ious):.3f}", file=sys.stderr, flush=True)
-    res = {**spec, "ms_per_frame": wall * 1e3 / nframes, "fps": nframes / wall, "iou_davis": float(np.mean(ious)),
-           "p10_iou_davis": float(np.quantile(ious, 0.1)), "frames": nframes, "scored_frames": len(ious),
-           "peak_ws_mb": peak_mb(), "cpu_cores_busy": cpu_s / wall, "load_s": load_s, "threads": a.threads,
-           "machine": platform.processor(), "python": platform.python_version()}
+    res = {
+        **spec,
+        "ms_per_frame": wall * 1e3 / nframes,
+        "fps": nframes / wall,
+        "iou_davis": float(np.mean(ious)),
+        "p10_iou_davis": float(np.quantile(ious, 0.1)),
+        "frames": nframes,
+        "scored_frames": len(ious),
+        "peak_ws_mb": peak_mb(),
+        "cpu_cores_busy": cpu_s / wall,
+        "load_s": load_s,
+        "threads": a.threads,
+        "machine": platform.processor(),
+        "python": platform.python_version(),
+    }
     if getattr(model, "providers", None):
         res["providers"] = model.providers
     if hasattr(pipe, "accel_ms") and pipe.accel_ms:
         res["accel_ms_p50"] = float(np.median(pipe.accel_ms))
         res["wait_ms_mean"] = float(np.mean(pipe.wait_ms)) if pipe.wait_ms else 0.0
     if steps:  # per-frame time in the main loop (paced runs: work per frame, not throughput)
-        res["step_ms_mean"], res["step_ms_p95"] = float(np.mean(steps)), float(np.percentile(steps, 95))
+        res["step_ms_mean"], res["step_ms_p95"] = (
+            float(np.mean(steps)),
+            float(np.percentile(steps, 95)),
+        )
     if lat_ms:  # live: frame arrival (camera time) to its mask
         fps = spec["pace_fps"]
-        res |= {"latency_ms_p50": float(np.median(lat_ms)), "latency_ms_p95": float(np.percentile(lat_ms, 95)),
-                "latency_ms_max": float(np.max(lat_ms)),
-                "frac_over_frame_interval": float(np.mean(np.asarray(lat_ms) > 1000 / fps))}
+        res |= {
+            "latency_ms_p50": float(np.median(lat_ms)),
+            "latency_ms_p95": float(np.percentile(lat_ms, 95)),
+            "latency_ms_max": float(np.max(lat_ms)),
+            "frac_over_frame_interval": float(np.mean(np.asarray(lat_ms) > 1000 / fps)),
+        }
     if a.windows:
         res["windows"] = windows
     if lags:

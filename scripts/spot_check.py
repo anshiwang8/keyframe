@@ -1,7 +1,8 @@
 """Contact sheet for eyeballing pseudo-GT: heavy mask (green) and tiny mask (red) over frames.
 
-    python scripts/spot_check.py data/vtest.avi runs/vtest --every 80
+python scripts/spot_check.py data/vtest.avi runs/vtest --every 80
 """
+
 import argparse
 from pathlib import Path
 

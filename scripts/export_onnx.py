@@ -20,6 +20,7 @@ which it is inside the Ryzen AI Software conda env; otherwise ONNX Runtime's sta
 quantizer (U8 activations / S8 weights), which the VitisAI EP also accepts but is usually a
 bit less accurate on the NPU. Check the int8 model's IoU with run_accel.py before trusting it.
 """
+
 import argparse
 import shutil
 import sys
@@ -43,10 +44,14 @@ def export(size: str, imgsz: list[int], out: Path, opset: int) -> Path:
     hw = imgsz * 2 if len(imgsz) == 1 else imgsz
     suffix = "" if hw == [640, 640] else f"_{hw[0]}x{hw[1]}"
     dst = out / f"yolo11{size}-seg{suffix}.onnx"
-    with tempfile.TemporaryDirectory() as tmp:  # export lands beside the .pt; keep other sizes intact
+    with (
+        tempfile.TemporaryDirectory() as tmp
+    ):  # export lands beside the .pt; keep other sizes intact
         src = Path(tmp) / pt.name
         shutil.copy(pt, src)
-        produced = YOLO(str(src)).export(format="onnx", imgsz=hw, opset=opset, simplify=True, dynamic=False, half=False)
+        produced = YOLO(str(src)).export(
+            format="onnx", imgsz=hw, opset=opset, simplify=True, dynamic=False, half=False
+        )
         shutil.move(str(produced), dst)
     print("exported", dst)
     return dst
@@ -61,10 +66,14 @@ class Calib:
         from keyframe_lab.ort_seg import letterbox
         from keyframe_lab.video import read_frames
 
-        inp = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"]).get_inputs()[0]
+        inp = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"]).get_inputs()[
+            0
+        ]
         hw = tuple(inp.shape[2:])
         frames = list(read_frames(source))
-        pick = np.linspace(0, len(frames) - 1, min(n, len(frames))).astype(int)  # spread over the clip
+        pick = np.linspace(0, len(frames) - 1, min(n, len(frames))).astype(
+            int
+        )  # spread over the clip
         self.data = [{inp.name: letterbox(frames[i], hw)[0]} for i in pick]
         self.it = iter(self.data)
 
@@ -82,10 +91,15 @@ def decode_tail(fp32: Path) -> list[str]:
     import onnx
 
     g = onnx.load(str(fp32), load_external_data=False).graph
-    head = max(int(n.name.split("/")[1].split(".")[1]) for n in g.node if n.name.startswith("/model."))
+    head = max(
+        int(n.name.split("/")[1].split(".")[1]) for n in g.node if n.name.startswith("/model.")
+    )
     pre = f"/model.{head}/"
-    return [n.name for n in g.node if n.name.startswith(pre)
-            and (n.name.count("/") == 2 or n.name.startswith(pre + "dfl/"))]
+    return [
+        n.name
+        for n in g.node
+        if n.name.startswith(pre) and (n.name.count("/") == 2 or n.name.startswith(pre + "dfl/"))
+    ]
 
 
 def npu_float_prefixes(fp32: Path) -> tuple[str, ...]:
@@ -98,12 +112,22 @@ def npu_float_prefixes(fp32: Path) -> tuple[str, ...]:
     import onnx
 
     g = onnx.load(str(fp32), load_external_data=False).graph
-    attn = sorted({n.name.split("/")[1] for n in g.node if "/attn/" in n.name and n.name.startswith("/model.")})
-    head = max(int(n.name.split("/")[1].split(".")[1]) for n in g.node if n.name.startswith("/model."))
+    attn = sorted(
+        {
+            n.name.split("/")[1]
+            for n in g.node
+            if "/attn/" in n.name and n.name.startswith("/model.")
+        }
+    )
+    head = max(
+        int(n.name.split("/")[1].split(".")[1]) for n in g.node if n.name.startswith("/model.")
+    )
     return tuple(f"/{b}/" for b in attn) + (f"/model.{head}/proto/upsample/",)
 
 
-def quantize(fp32: Path, calib_src: str, n: int, float_prefixes=(), tag: str = "", per_channel: bool = False) -> Path:
+def quantize(
+    fp32: Path, calib_src: str, n: int, float_prefixes=(), tag: str = "", per_channel: bool = False
+) -> Path:
     """float_prefixes: node-name prefixes kept in float as well (e.g. "/model.23/proto/"); on the
     NPU the INT8 EP only takes QDQ nodes, so those run on the CPU."""
     import onnx
@@ -138,7 +162,12 @@ def quantize(fp32: Path, calib_src: str, n: int, float_prefixes=(), tag: str = "
         ModelQuantizer(cfg).quantize_model(str(fp32), str(dst), reader)
         print("quantized (Quark XINT8)", dst)
         return dst
-    from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
+    from onnxruntime.quantization import (
+        CalibrationDataReader,
+        QuantFormat,
+        QuantType,
+        quantize_static,
+    )
     from onnxruntime.quantization.shape_inference import quant_pre_process
 
     class R(CalibrationDataReader):
@@ -147,8 +176,16 @@ def quantize(fp32: Path, calib_src: str, n: int, float_prefixes=(), tag: str = "
 
     pre = fp32.with_name(fp32.stem + "_pre.onnx")
     quant_pre_process(str(fp32), str(pre))
-    quantize_static(str(pre), str(dst), R(), quant_format=QuantFormat.QDQ, activation_type=QuantType.QUInt8,
-                    weight_type=QuantType.QInt8, per_channel=per_channel, nodes_to_exclude=exclude)
+    quantize_static(
+        str(pre),
+        str(dst),
+        R(),
+        quant_format=QuantFormat.QDQ,
+        activation_type=QuantType.QUInt8,
+        weight_type=QuantType.QInt8,
+        per_channel=per_channel,
+        nodes_to_exclude=exclude,
+    )
     pre.unlink()
     print("quantized (onnxruntime QDQ U8S8; Quark not found)", dst)
     return dst
@@ -157,15 +194,24 @@ def quantize(fp32: Path, calib_src: str, n: int, float_prefixes=(), tag: str = "
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--models", nargs="+", default=["x", "l", "m"], help="YOLO11 sizes: n s m l x")
-    p.add_argument("--imgsz", type=int, nargs="+", default=[640], help="640, or H W such as 384 640")
+    p.add_argument(
+        "--imgsz", type=int, nargs="+", default=[640], help="640, or H W such as 384 640"
+    )
     p.add_argument("--out", default="weights")
     p.add_argument("--opset", type=int, default=17)
-    p.add_argument("--quantize", action="store_true", help="also write an INT8 QDQ copy for the NPU")
-    p.add_argument("--calib", help="clip or image folder for INT8 calibration (required with --quantize)")
+    p.add_argument(
+        "--quantize", action="store_true", help="also write an INT8 QDQ copy for the NPU"
+    )
+    p.add_argument(
+        "--calib", help="clip or image folder for INT8 calibration (required with --quantize)"
+    )
     p.add_argument("--calib-n", type=int, default=100)
-    p.add_argument("--npu", action="store_true",
-                   help="NPU-safe INT8 (writes *_int8_npu.onnx): per-channel weights, and the attention block and "
-                        "proto upsample kept in float (see npu_float_prefixes). Plain INT8 loses accuracy on the NPU")
+    p.add_argument(
+        "--npu",
+        action="store_true",
+        help="NPU-safe INT8 (writes *_int8_npu.onnx): per-channel weights, and the attention block and "
+        "proto upsample kept in float (see npu_float_prefixes). Plain INT8 loses accuracy on the NPU",
+    )
     a = p.parse_args()
     if a.quantize and not a.calib:
         p.error("--quantize needs --calib")

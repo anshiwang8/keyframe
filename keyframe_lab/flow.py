@@ -9,6 +9,7 @@ single `cv2.remap` lookup with no holes, which is why backward flow is used thro
 Masks are warped as float in [0, 1] (bilinear) and thresholded at 0.5 only when scored, so
 repeated chained warps don't snap edges to the pixel grid every step.
 """
+
 from __future__ import annotations
 
 import time
@@ -17,8 +18,11 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-PRESETS = {"ultrafast": cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST, "fast": cv2.DISOPTICAL_FLOW_PRESET_FAST,
-           "medium": cv2.DISOPTICAL_FLOW_PRESET_MEDIUM}
+PRESETS = {
+    "ultrafast": cv2.DISOPTICAL_FLOW_PRESET_ULTRAFAST,
+    "fast": cv2.DISOPTICAL_FLOW_PRESET_FAST,
+    "medium": cv2.DISOPTICAL_FLOW_PRESET_MEDIUM,
+}
 
 
 def to_gray(frame: np.ndarray) -> np.ndarray:
@@ -62,8 +66,14 @@ def warp(img: np.ndarray, flow: np.ndarray, border_value: float = 0.0) -> np.nda
     """Backward-warp `img` (src frame) to the dst frame on which `flow` is defined."""
     h, w = flow.shape[:2]
     gx, gy = _grid(h, w)
-    return cv2.remap(img.astype(np.float32, copy=False), gx + flow[..., 0], gy + flow[..., 1],
-                     cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=border_value)
+    return cv2.remap(
+        img.astype(np.float32, copy=False),
+        gx + flow[..., 0],
+        gy + flow[..., 1],
+        cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=border_value,
+    )
 
 
 def compose(f_ab: np.ndarray, f_bc: np.ndarray) -> np.ndarray:
@@ -72,8 +82,9 @@ def compose(f_ab: np.ndarray, f_bc: np.ndarray) -> np.ndarray:
     return f_ab + warp(f_bc, f_ab)
 
 
-def fb_confidence(f_ab: np.ndarray, f_ba: np.ndarray, alpha: float = 0.01, beta: float = 0.5,
-                  soft: bool = True) -> np.ndarray:
+def fb_confidence(
+    f_ab: np.ndarray, f_ba: np.ndarray, alpha: float = 0.01, beta: float = 0.5, soft: bool = True
+) -> np.ndarray:
     """Forward-backward consistency on frame a (Sundaram et al., ECCV 2010).
 
     f_ab: field on a pointing into b. f_ba: field on b pointing into a. Following f_ab then
@@ -83,7 +94,7 @@ def fb_confidence(f_ab: np.ndarray, f_ba: np.ndarray, alpha: float = 0.01, beta:
     """
     back = warp(f_ba, f_ab)
     r2 = ((f_ab + back) ** 2).sum(-1)
-    tol = alpha * ((f_ab ** 2).sum(-1) + (back ** 2).sum(-1)) + beta
+    tol = alpha * ((f_ab**2).sum(-1) + (back**2).sum(-1)) + beta
     if soft:
         return np.exp(-r2 / tol).astype(np.float32)
     return (r2 < tol).astype(np.float32)
