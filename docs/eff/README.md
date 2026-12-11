@@ -20,7 +20,9 @@ snap (held-out val clips).
 
 **Recommended for a drone: keyframe every 3rd frame + snap + NPU refiner, with gyro pre-warp.**
 Live at 30 fps it scores 0.791 IoU against 0.771 for the NPU on every frame (the old live
-best), with a third of the big-model calls and 1.18 CPU cores instead of 1.44. On the 8
+best), with a third of the big-model calls and 1.18 CPU cores instead of 1.44. On battery it
+uses 234 mJ per frame (whole system, above idle) against 309 for NPU every frame and 977 for
+the small model. On the 8
 held-out clips it scores 0.800 against 0.802 for raw NPU every frame. Under strong drone
 shake the gyro pre-warp adds +0.011 at N=3 and +0.030 at N=8.
 
@@ -140,8 +142,29 @@ bring it near the plain warp's cost.
    feature-based (KLT/RANSAC) stabilization, DIS on the iGPU.
 4. Next: get the two float blocks onto the NPU (E2, on a GPU) for ~4x less CPU per keyframe.
 
-Not measured yet: energy per frame on battery for these configs. The specs are ready in
-`docs/eff/energy_specs.json` for `bench_pipeline.py e2e --davis` with HWiNFO logging.
+## Energy on battery
+
+Measured on battery (79% down to 38%), HWiNFO logging, 120 s idle baseline, frames paced at 30
+fps, 2 rounds in rotated order (`docs/eff/energy.json`, specs in `docs/eff/energy_specs.json`).
+Energy per frame is above idle, over the clips' own time windows. "Whole system" is the battery
+discharge rate, the number that matters on a drone; CPU package and NPU are HWiNFO's sensors.
+
+| Config | IoU | Whole system mJ/frame | CPU package mJ/frame | NPU mJ/frame | CPU cores | Median latency |
+|---|---|---|---|---|---|---|
+| **N=3 + snap + NPU refiner** | **0.791** | **234** (226 / 242) | 145 | 22 | 1.11 | 27 ms |
+| NPU every frame | 0.771 | 309 (301 / 317) | 194 | 36 | 1.34 | 33 ms |
+| NPU every frame + snap | 0.791 | 344 (327 / 361) | 225 | 38 | 1.37 | 55 ms |
+| Small every frame, CPU | 0.756 | 977 (1007 / 947) | 750 | 0 | 7.74 | 1055 ms (falls behind) |
+| Small every frame + snap, CPU | 0.774 | 1111 (1114 / 1107) | 796 | 0 | 7.74 | 1361 ms (falls behind) |
+
+The recommended config uses **24% less whole-system energy per frame than NPU every frame**
+while scoring +0.020 IoU, and 32% less than NPU every frame + snap at the same IoU. It uses 4.2x
+less than the small model, which also scores lower (0.756, or 0.774 with the same snap) and
+can't keep up at 30 fps. The two rounds of each config agree within 10%.
+
+The NPU itself is a small part of the bill (22-38 mJ per frame); most of the saving is CPU and
+SoC time not spent around each NPU call. That is why E2 (getting the two float blocks onto the
+NPU) is the next lever.
 
 ## Reproduce
 
