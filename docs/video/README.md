@@ -20,7 +20,7 @@ for the every-frame panels.
 
 Clip choice: `motocross-jump` and `bike-packing` are clips where the small model loses
 people; `parkour` and `tennis` are clips where it's as good as or slightly better than the
-NPU model. The GIF in the README shows the first two of those. Per-clip IoU for all 36 clips
+NPU model. The GIF in the README shows `motocross-jump` and `parkour`, then `soccerball`. Per-clip IoU for all 36 clips
 is in `per_clip.csv`.
 
 ## Commands
@@ -35,6 +35,15 @@ python scripts/render_video.py --seq motocross-jump parkour bike-packing tennis 
     --out docs/video/keyframe.mp4 --gif docs/video/keyframe.gif --gif-seqs motocross-jump parkour --gif-width 880 --gif-fps 8
 python scripts/render_video.py --davis data/DAVIS_ball --cache-root runs/davis_ball --seq soccerball --gt all \
     --out docs/video/soccerball.mp4 --gif docs/video/soccerball.gif --gif-width 1000 --gif-fps 8
+```
+
+The README GIF is the person GIF followed by the soccer ball GIF, re-paletted together to stay
+under 10 MB:
+
+```bash
+python scripts/render_video.py --seq motocross-jump parkour --out /tmp/p.mp4 --gif /tmp/p.gif --gif-seqs motocross-jump parkour --gif-width 880 --gif-fps 8
+python scripts/render_video.py --davis data/DAVIS_ball --cache-root runs/davis_ball --seq soccerball --gt all --out /tmp/s.mp4 --gif /tmp/s.gif --gif-width 880 --gif-fps 8
+ffmpeg -i /tmp/p.gif -i /tmp/s.gif -filter_complex "[0:v][1:v]concat=n=2:v=1[c];[c]split[a][b];[a]palettegen=max_colors=64:stats_mode=full[pal];[b][pal]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" -loop 0 docs/video/keyframe.gif
 ```
 
 Each run also writes a `.json` next to the mp4 with every panel's mean IoU, ms/frame (split
