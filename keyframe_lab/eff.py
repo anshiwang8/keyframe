@@ -1,4 +1,4 @@
-"""Efficiency sweep (week 7): every cheap-path idea for the keyframe pipeline in one strategy.
+"""Efficiency sweep (Stage 7): every cheap-path idea for the keyframe pipeline in one strategy.
 
 `EffChained` is `lean.LeanChained` (big model every N frames, chained DIS warp inside the mask's
 box in between) with each idea as a switch, so every variant runs through the same code and is
@@ -21,7 +21,7 @@ Cheaper in-between frames
 
 Adaptive keyframe spacing (`trigger`, `tau`, `n` = max gap, `min_gap`)
 - "fb": mean flow inconsistency (1 - confidence) in the mask's edge band (needs `fb`).
-- "resid": photometric residual in the edge band (week 5's drift check).
+- "resid": photometric residual in the edge band (Stage 5's drift check).
 - "motion": accumulated mean |flow| inside the mask since the keyframe, in pixels.
 - "area": relative change in mask area since the keyframe.
 

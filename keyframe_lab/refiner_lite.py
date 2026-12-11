@@ -1,6 +1,6 @@
 """A cheaper refiner for the lean pipeline.
 
-Differences from week 4's refiner (refiner.py), each one a cost cut:
+Differences from Stage 4's refiner (refiner.py), each one a cost cut:
 
 - No forward-backward confidence input, so no second (reverse) flow call per frame. Input is
   only the RGB frame and the warped soft mask: 4 channels.

@@ -1,7 +1,7 @@
-"""Week 3: strategies where the heavy result is late.
+"""Stage 3: strategies where the heavy result is late.
 
 Live, the heavy model (~0.5 s/frame on CPU) runs in the background. A heavy call on frame k
-returns at frame k + d. Weeks 1-2 assumed d = 0. Here every strategy only uses heavy results
+returns at frame k + d. Stages 1-2 assumed d = 0. Here every strategy only uses heavy results
 that have already arrived at the frame it is answering for.
 
 Catch-up warp is the idea from Li et al., "Low-Latency Video Semantic Segmentation" (CVPR

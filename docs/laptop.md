@@ -1,6 +1,6 @@
 # Running on the laptop: CPU, iGPU and NPU
 
-Setup and benchmarking on Windows. Results are in [week 6](npu/README.md).
+Setup and benchmarking on Windows. Results are in [Stage 6](npu/README.md).
 
 ## Timing and energy benchmarks
 
@@ -29,7 +29,7 @@ The CPU numbers above have the big model and the flow fighting over the same cor
 laptop has two other compute units sitting idle: the Radeon 860M iGPU and the XDNA 2 NPU.
 `scripts/run_accel.py` puts the big model on one of them in a background worker, keeps DIS
 flow + chained warp on the CPU in the main loop, and catches late results up through the
-buffered flows (week 3's `AsyncCatchUp`, unchanged). The small model is not in this
+buffered flows (Stage 3's `AsyncCatchUp`, unchanged). The small model is not in this
 pipeline; `--baseline` runs it every frame on the CPU as a comparison row only.
 
 `keyframe_lab/ort_seg.py` runs YOLO11-seg straight on ONNX Runtime: letterbox in cv2, one
@@ -99,7 +99,7 @@ can't run fall back to the CPU silently: read
 `runs\vitisai_cache\<model>_report.json` after the first run to see the split. If most of
 the graph is on the CPU, the NPU row is measuring the CPU.
 
-INT8 notes: use `--npu` for the NPU (see week 6: plain INT8 loses ~0.06 IoU there). The head's decode tail (DFL, sigmoid, the concat of pixel boxes with 0..1
+INT8 notes: use `--npu` for the NPU (see Stage 6: plain INT8 loses ~0.06 IoU there). The head's decode tail (DFL, sigmoid, the concat of pixel boxes with 0..1
 scores) is kept in float. Quantizing it to one int8 scale zeroes every class score (that
 gave IoU 0.0 before the exclusion). With it excluded, ONNX Runtime's QDQ yolo11m matched FP32
 IoU (0.754 vs 0.754) at about half the CPU latency (155 vs 304 ms) on a 20-frame cloud smoke
@@ -136,7 +136,7 @@ whether `iou_mean` holds up as `latency_frames_mean` shrinks.
 Don't run this while another benchmark is running on the laptop: they share cores, memory
 bandwidth and the power budget, and both sets of numbers are wrong.
 
-Measured results for the NPU and iGPU are in [week 6](npu/README.md),
+Measured results for the NPU and iGPU are in [Stage 6](npu/README.md),
 which uses `scripts/run_npu_async.py` on all 36 clips rather than this single-clip sweep.
 
 [Back to the README](../README.md)

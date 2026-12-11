@@ -1,4 +1,4 @@
-# End-to-end timing and memory, cloud CPU (weeks 2 to 4)
+# End-to-end timing and memory, cloud CPU (stages 2 to 4)
 
 `bench_pipeline.py e2e`: each strategy runs with the real models in its own process, over the
 dance-twirl clip looped for at least 15 s, single stream. Memory is peak resident set size of
@@ -20,7 +20,7 @@ Notes:
   half a second at every keyframe, so the averages hide a visible stutter. The async version
   fixes this by running the big model in a separate thread.
 - The refiner row here passes no confidence input (no reverse flow). That's the cheaper
-  no-confidence variant from [week 4](../week4/README.md), so it's timing only, not a scored config.
+  no-confidence variant from [Stage 4](../stage4/README.md), so it's timing only, not a scored config.
 - Memory is dominated by PyTorch plus the models: 1.45 GB with the big model loaded, 0.9 GB
   with only the small one. Flow and warping add under 50 MB. The live catch-up buffer peaked
   at 59 MB (one 854x480x2 float32 field, 3.3 MB, per frame of latency).
@@ -34,7 +34,7 @@ confidence is used. So the cheapest warped frame costs about 4 ms. The best-qual
 pipeline's cheap path fit 33 ms. Even the small model alone (42.9 ms end to end) does not.
 
 **Energy:** the cloud VM has no power sensors, so the table above has none. Energy per frame
-was measured on the laptop, on battery, in week 6: see
+was measured on the laptop, on battery, in Stage 6: see
 [Energy per frame](../energy/README.md).
 
 [Back to the README](../../README.md)

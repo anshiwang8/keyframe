@@ -4,7 +4,7 @@
 per frame is the honest single-stream cost. The benchmark uses it to check the cache-based
 cost model and to measure memory and energy.
 
-`AsyncCatchUp` is the live version (week 3): the heavy model runs in a background thread on
+`AsyncCatchUp` is the live version (Stage 3): the heavy model runs in a background thread on
 whatever frame was current when it became free, and its result is warped forward through
 buffered per-frame flows when it lands (Li et al., CVPR 2018 style catch-up). It also exposes
 the stale heavy mask, so the demo can show naive hold-last side by side with the same heavy

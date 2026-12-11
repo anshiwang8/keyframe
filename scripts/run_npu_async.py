@@ -107,7 +107,7 @@ def build(spec, threads):
                 pass
 
         return Sync(), heavy
-    if mode == "eff":  # week 7: keyframes + chained warp with the efficiency levers (keyframe_lab/eff.py)
+    if mode == "eff":  # Stage 7: keyframes + chained warp with the efficiency levers (keyframe_lab/eff.py)
         from keyframe_lab.eff import EffChained, EffPipeline
 
         cfg = EffChained(spec.get("n", 2), preset, float(scale or 1), roi, snap=spec.get("snap"),
@@ -145,7 +145,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("davis_root")
     p.add_argument("--spec", required=True)
-    p.add_argument("--seqs", nargs="*", help="default: the 36 kept clips in docs/week2/sequences.csv")
+    p.add_argument("--seqs", nargs="*", help="default: the 36 kept clips in docs/stage2/sequences.csv")
     p.add_argument("--run-root", default="runs/davis")
     p.add_argument("--threads", type=int, default=4, help="torch / ORT CPU threads (PR 7 used 4)")
     p.add_argument("--out", default="runs/npu_async/results.jsonl")
@@ -161,7 +161,7 @@ def main():
     if not seqs:
         import csv
 
-        seqs = [r["seq"] for r in csv.DictReader(open(ROOT / "docs/week2/sequences.csv")) if r["kept"] == "True"]
+        seqs = [r["seq"] for r in csv.DictReader(open(ROOT / "docs/stage2/sequences.csv")) if r["kept"] == "True"]
 
     t_load = time.perf_counter()
     pipe, model = build(spec, a.threads)

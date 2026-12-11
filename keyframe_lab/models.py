@@ -23,7 +23,7 @@ class YoloPersonSegmenter:
     Assumptions (change here, they apply to heavy and tiny alike so only model size differs):
     - imgsz=640, conf=0.25, CPU, class filter = person.
     - retina_masks=True so masks come back at the frame's own resolution.
-    - Instances are unioned. Week 1-4 measure "person vs background", not per-instance.
+    - Instances are unioned. Stage 1-4 measure "person vs background", not per-instance.
     """
 
     def __init__(self, weights: str, imgsz: int = 640, conf: float = 0.25, device: str = "cpu",

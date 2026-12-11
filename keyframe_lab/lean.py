@@ -11,7 +11,7 @@ Three cost levers live in the cheap path, all in `LeanChained`:
 - Free drift check (`reset_tau`): after warping, compare the current frame with the previous
   frame warped by the same flow, inside a band around the mask edge. A large photometric
   residual means flow failed where it matters, so the big model is called early. It costs one
-  extra remap of a small grey crop, no extra flow call (unlike week 4's forward-backward test).
+  extra remap of a small grey crop, no extra flow call (unlike Stage 4's forward-backward test).
 
 The refiner (`refiner_lite.py`) is optional and only sees the ROI crop.
 
