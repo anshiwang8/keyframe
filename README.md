@@ -26,6 +26,11 @@ against DAVIS's hand-drawn masks, and timed, profiled and power-logged on the la
 | CPU cores busy | 8.7 | **1.1** |
 | Energy per frame, on battery | 1009 mJ | **326 mJ** |
 
+The baseline is the small model as most people would run it: PyTorch on the CPU. Moved to the
+NPU as INT8 it gets faster but loses accuracy, scoring 0.741 IoU at 384x640 (0.727 at
+288x512), and YOLO11m at 288x512 still beats it on 23 of 36 clips (29 of 36 at the same
+288x512 input).
+
 For recorded video, running YOLO11m on the NPU on every 3rd frame with flow in between takes
 **14.7 ms and 170 mJ per frame** at 0.762 IoU, the fastest and cheapest setup measured.
 
@@ -209,16 +214,39 @@ keyframe every 8th frame ([`docs/week2`](docs/week2/README.md)).
 
 ### Keyframe selection
 
-Keyframes are on a fixed schedule, every Nth frame. Adaptive triggers and a correction step
-were built and measured; none paid for itself:
+Keyframes are on a fixed schedule, every Nth frame. Two adaptive triggers were built and
+measured, and neither beat the schedule at the same number of model calls:
 
-| Add-on | How it works | Result |
+| Trigger | How it works | Result |
 |---|---|---|
-| Learned trigger (week 4) | Linear model predicts the warped mask's IoU from 6 cheap features; keyframe when it drops below a threshold | Within ±0.03 IoU of every-N at the same number of model calls, and needs a reverse flow every frame |
-| Drift trigger (week 5) | Photometric residual in the mask's edge band after warping | 0.774 IoU at 44% keyframes vs 0.774 at 33% for every-N |
-| Learned refiner (week 4) | 118k-parameter U-Net corrects the warped mask | +0.025 IoU at N=8 for +46 ms per frame |
+| Learned (week 4) | Linear model predicts the warped mask's IoU from 6 cheap features; keyframe when the prediction drops below a threshold | Within ±0.03 IoU of every-N, and needs a reverse flow every frame for its features |
+| Drift (week 5) | Photometric residual in the mask's edge band after warping, no extra flow call | 0.774 IoU at 44% keyframes vs 0.774 at 33% for every-N |
 
 Details: [`docs/week4`](docs/week4/README.md), [`docs/lean`](docs/lean/README.md).
+
+### Learned refiner
+
+A warped mask drifts: its edges lag the person and errors pile up with each frame since the
+keyframe. A small network that corrects the warped mask could buy back that accuracy without
+another keyframe. Two versions were trained against the big model's masks:
+
+| | Refiner (week 4) | Refiner lite (week 5) |
+|---|---|---|
+| Size | 118k-parameter U-Net | 16k parameters |
+| Input | current frame, warped mask, forward-backward flow confidence, at 256x144 | 96x96 crop around the mask, edge band only, no confidence input |
+| Output | correction to the warped mask's logit, upsampled and added at full resolution, so sharp edges survive where there is nothing to fix | correction inside the edge band |
+| Cost per frame | 14.7 ms, plus 37 ms for the reverse flow its confidence input needs | 2.8 ms (ONNX Runtime) |
+| Gain at N=4 / 8 / 16 | +0.006 / +0.025 / +0.056 IoU | +0.001 / +0.009 / +0.015 IoU (N=4 / 8 / 12) |
+
+The week 4 refiner helps more the further a frame is from its keyframe and lifts the worst
+frames most (p10 0.470 to 0.548 at N=8), but the +46 ms per frame costs more than calling the
+keyframe model more often. The lite version cuts the cost by 16x and raises edge-pixel
+accuracy from 0.72 to 0.86 on held-out training clips, yet adds at most 0.015 IoU on DAVIS
+validation clips, worth +0.005 to +0.01 at equal compute and only at N of 8 or more. Neither is
+in the final pipeline: at the short keyframe spacings the NPU allows (N of 1 to 3), there is
+little drift left to correct. Gains are on the 8 DAVIS validation clips, with the refiners
+trained on 28 training clips. Weights are in [`models/`](models/); details in
+[`docs/week4`](docs/week4/README.md) and [`docs/lean`](docs/lean/README.md).
 
 ### NPU acceleration
 
@@ -256,6 +284,7 @@ per-clip decisions: [`docs/week2/sequences.csv`](docs/week2/sequences.csv).
 | Flow only inside the mask's grown box | At N=8, flow and warp went from 3.5 to 1.6 ms (ultrafast) and IoU went up slightly (0.709 to 0.714) | A person who appears outside the box is missing until the next keyframe |
 | DIS ultrafast at full resolution | With the box, it matches full-frame DIS medium at a tenth of the time | Downscaling the flow further saved little and cost 0.02 to 0.03 IoU, so it stays at full resolution |
 | Fixed every-N keyframe schedule | Learned and drift triggers didn't beat it | No early keyframe on a scene cut or sudden motion |
+| No refiner in the final pipeline | The lite refiner adds 0.001 IoU at N=4, and the final configs use N of 1 to 3 | Drift between keyframes is left uncorrected |
 | Blocking live pipeline instead of catch-up | 0.761 vs 0.703 IoU at 30 fps with N=2 | Latency follows the NPU call on keyframes (p95 34 ms) |
 | ONNX Runtime with OpenCV/NumPy pre- and post-processing, no PyTorch at run time | Less CPU work around each accelerator call | The VitisAI runtime adds about 380 MB, so memory ties the small model |
 
