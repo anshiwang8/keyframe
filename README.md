@@ -1,6 +1,6 @@
 # Keyframe
 
-**Video segmentation on a laptop NPU: run an accurate model on keyframes, propagate its masks with optical flow.**
+**Video segmentation for battery- and compute-limited devices: run an accurate model on keyframes, propagate its masks with optical flow. Measured on a laptop NPU.**
 
 [Results](#results) · [Method](#method) · [Trade-offs](#engineering-decisions-and-trade-offs) · [Limitations](#limitations-and-failure-cases) · [Reproduce](#reproducing-the-results) · [Write-up by stage](#documentation)
 
@@ -8,13 +8,27 @@
 
 <sub>Left: YOLO11n-seg on every frame (CPU). Middle: YOLO11m-seg INT8 on every frame (NPU). Right: Keyframe, the Stage 7 live setup: YOLO11m-seg INT8 on every 3rd frame (NPU), DIS optical flow in between, masks snapped to image edges, plus a small refiner on the NPU. White outline: DAVIS hand label. Clips: `motocross-jump` (the small model loses the rider; Keyframe also drops here), `parkour` (all three close) and `soccerball` (the small model loses the ball). Full video with four person clips: [`keyframe.mp4`](docs/video/keyframe.mp4).</sub>
 
-Cutting a person out of video, for background blur in a call or masking in an editor, needs a
-segmentation mask on every frame. Small models are fast but drop people on hard frames; larger
-models are more accurate but too slow for a laptop CPU. This project measures two ways around
-that on an AMD Ryzen AI laptop: run the larger model on the laptop's neural processing unit
-(NPU), and run it only on some frames ("keyframes"), moving its mask along with the motion in
-the frames in between. The idea is borrowed from frame generation in DLSS: an expensive result
-every few frames, cheap motion-based ones in between.
+A drone that follows a person, a robot avoiding people, a body camera or a smart doorbell all
+need a segmentation mask on every frame, from a battery, on a small chip that is also busy with
+everything else: flight control, tracking, video encoding, the radio. Small models are cheap but
+drop the subject on hard frames; larger models are more accurate but cost too much compute and
+power to run on every frame. This project measures two ways around that on an AMD Ryzen AI
+laptop, used here as a stand-in for an edge device with a neural processing unit (NPU): run the
+larger model on the NPU, and run it only on some frames ("keyframes"), moving its mask along
+with the motion in the frames in between. The idea is borrowed from frame generation in DLSS:
+an expensive result every few frames, cheap motion-based ones in between.
+
+What an edge device gets from that:
+
+- **A shared accelerator.** Keyframe makes a third of the segmentation-model calls, so more of
+  the NPU's time is left for other models, such as detection, tracking or depth.
+- **CPU headroom.** Keyframe uses 1.1 CPU cores against 7.7 for the small model on the CPU,
+  leaving the cores for control loops and everything else that has to run on time.
+- **Battery.** Keyframe uses 234 mJ per frame against 309 mJ for the same model on every frame
+  and 977 mJ for the small model on the CPU, at higher accuracy than either.
+
+None of this was tested on a drone or on aerial footage. All results come from one laptop NPU
+on ground-level DAVIS clips; see [what would change on a drone](#what-would-change-on-a-drone).
 
 Every configuration was scored on all 36 DAVIS 2017 clips that contain people (2,410 frames)
 against DAVIS's hand-drawn masks, and timed, profiled and power-logged on the laptop.
@@ -89,7 +103,7 @@ machine.
 
 ### Live camera
 
-Frames are fed at 30 fps with no look-ahead, as from a webcam. Latency is from a frame's
+Frames are fed at 30 fps with no look-ahead, as from a live camera. Latency is from a frame's
 arrival to its mask ([`docs/npu/live.jsonl`](docs/npu/live.jsonl)). These are Stage 6 runs,
 before edge snapping and the refiner; bold marks the Stage 6 pick. Keyframe, the current
 recommendation, is in the [Stage 7 table](#stage-7-edge-snapping-and-an-npu-refiner).
@@ -406,8 +420,32 @@ per-clip decisions: [`docs/stage2/sequences.csv`](docs/stage2/sequences.csv).
   on) and is subtracted, and one run that started at 30% battery, where Windows Energy Saver
   throttles, was dropped.
 - **No separate iGPU power sensor.** The Radeon 860M's power is inside the package figure.
+- **No drone, no aerial footage.** Everything here is from one laptop on ground-level DAVIS
+  clips; the drone framing is a target, not a result. See below.
 - **No NPU webcam demo yet.** The live numbers come from DAVIS clips paced at camera rate;
   `scripts/live.py` (webcam) runs the Stage 3 CPU pipeline.
+
+### What would change on a drone
+
+These are the known gaps between the measured setup and a real drone, with what the repo
+already says about each:
+
+- **Ego-motion.** A drone's camera moves and shakes on its own, which DAVIS clips mostly don't.
+  Flow then has to explain the whole image moving, and warped masks drift faster. Stage 7
+  simulated drone shake on DAVIS (pure camera rotation plus jitter) and pre-warped each frame
+  with a noisy fake gyro: +0.011 IoU at N=3 and +0.030 at N=8 under strong shake
+  ([`docs/eff`](docs/eff/README.md)). A real drone would need its IMU/gyro feeding that
+  pre-warp; feature-based stabilization (KLT/RANSAC) was slower and lost.
+- **Aerial footage.** YOLO11m-seg was trained on COCO, which is mostly ground-level photos.
+  People seen from above, small and far away, will likely need a fine-tune on aerial data such
+  as VisDrone before any of these accuracy numbers mean anything there.
+- **Energy in context.** Keyframe at 30 fps works out to about 7 W above idle on this laptop
+  (234 mJ x 30). On a drone, the motors usually dominate the power budget, so segmentation
+  savings extend flight time only a little. The bigger wins are CPU headroom and NPU time left
+  for other models, and on devices without motors (cameras, wearables, small robots) the
+  energy saving matters more.
+- **Different chip.** The NPU, its INT8 quirks and the float fallback blocks are specific to
+  AMD XDNA 2. Drone compute boards have other accelerators, and the trade-offs will shift.
 
 Small, fast objects are the clearest case for the larger model. On DAVIS `soccerball` the small
 model misses the ball in 19 of 48 frames:
