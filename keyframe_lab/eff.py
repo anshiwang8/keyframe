@@ -148,7 +148,7 @@ class _Keyframes:
             and self.n > 1
             and previous is not None
             and not (current > 0.5).any()
-            and (previous > 0.5).any()
+            and bool((previous > 0.5).any())
         )
         return retry
 

@@ -92,8 +92,8 @@ def test_retry_schedule_and_cached_live_parity(n, enabled, empty, expected_calls
             np.testing.assert_array_equal(out.any(), t not in empty)
         assert np.array_equal(out, expected)
         for row in (info, offline):
-            assert row["keyframe"] == (t in expected_calls)
-            assert row["retry"] == (t in retries)
+            assert row["keyframe"] is (t in expected_calls)
+            assert row["retry"] is (t in retries)
             assert row["since_key"] == t - last
     assert calls == expected_calls
     assert oracle.counts.heavy == len(calls)
