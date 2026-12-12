@@ -1,7 +1,9 @@
 import numpy as np
+import pytest
 
-from keyframe_lab.eff import EffChained, guided_filter
+from keyframe_lab.eff import EffChained, EffPipeline, guided_filter
 from keyframe_lab.ego import render
+from keyframe_lab.models import SegResult
 from keyframe_lab.strategies import Oracle
 
 
@@ -53,3 +55,58 @@ def test_ego_render_is_deterministic_and_aligned():
     b = render("x", "mild", frames, masks, blur=False)
     assert (a[0] == b[0]).all() and np.allclose(a[2], b[2])
     assert a[1].shape == masks.shape and a[1].any()
+
+
+@pytest.mark.parametrize(
+    "n,enabled,empty,expected_calls,retries",
+    [
+        (3, True, [3], [0, 3, 4, 6, 9], [4]),
+        (3, True, list(range(3, 10)), [0, 3, 4, 6, 9], [4]),
+        (3, True, [0], [0, 3, 6, 9], []),
+        (3, True, list(range(10)), [0, 3, 6, 9], []),
+        (3, True, [3, 6], [0, 3, 4, 6, 7, 9], [4, 7]),
+        (3, False, [3], [0, 3, 6, 9], []),
+        (2, True, [2], [0, 2, 3, 4, 6, 8], [3]),
+        (1, True, [3], list(range(10)), []),
+    ],
+)
+def test_retry_schedule_and_cached_live_parity(n, enabled, empty, expected_calls, retries):
+    frames, masks = _clip(T=10)
+    masks[empty] = False
+    cfg = dict(n=n, retry_empty=enabled, snap=1e-3, snap_r=8, snap_key=True)
+    oracle = Oracle(masks, frames=frames)
+    cached = list(EffChained(**cfg).run(oracle))
+    calls = []
+
+    def detect(frame):
+        calls.append(t)
+        return SegResult(masks[t], 0)
+
+    p = EffPipeline(detect, EffChained(**cfg))
+    last = None
+    for t, frame in enumerate(frames):
+        out, info = p.step(frame)
+        expected, offline = cached[t]
+        if t in expected_calls:
+            last = t
+            np.testing.assert_array_equal(out.any(), t not in empty)
+        assert np.array_equal(out, expected)
+        for row in (info, offline):
+            assert row["keyframe"] == (t in expected_calls)
+            assert row["retry"] == (t in retries)
+            assert row["since_key"] == t - last
+    assert calls == expected_calls
+    assert oracle.counts.heavy == len(calls)
+
+
+def test_retry_cleared_at_clip_boundary():
+    frames, masks = _clip(T=4)
+    masks[-1] = False
+    results = iter([*masks[::3], masks[0]])
+    p = EffPipeline(lambda f: SegResult(next(results), 0), EffChained(3, retry_empty=True))
+    for frame in frames:
+        p.step(frame)
+    p.reset()
+    out, info = p.step(frames[0])
+    assert out.any() and info["keyframe"] and not info["retry"]
+    assert not p.step(frames[1])[1]["keyframe"]

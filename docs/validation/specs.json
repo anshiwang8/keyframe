@@ -1,0 +1,26 @@
+[
+  {
+    "label": "Keyframe",
+    "mode": "eff", "n": 3, "pace_fps": 30, "retry_empty": true,
+    "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx", "device": "npu",
+    "snap": 0.001, "snap_r": 8, "snap_key": true,
+    "refiner": "models/refiner_lite_m288snap.onnx",
+    "refiner_onnx": "models/refiner_lite_m288snap_int8.onnx", "refiner_device": "npu"
+  },
+  {
+    "label": "YOLO11m every frame",
+    "mode": "sync", "n": 1, "pace_fps": 30,
+    "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx", "device": "npu"
+  },
+  {
+    "label": "YOLO11m every frame + snap",
+    "mode": "eff", "n": 1, "pace_fps": 30,
+    "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx", "device": "npu",
+    "snap": 0.001, "snap_r": 8, "snap_key": true
+  },
+  {
+    "label": "YOLO11n every frame",
+    "mode": "sync", "n": 1, "pace_fps": 30,
+    "heavy": "weights/yolo11n-seg_384x640_int8_npu.onnx", "device": "npu"
+  }
+]
