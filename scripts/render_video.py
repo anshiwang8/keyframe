@@ -1,11 +1,10 @@
 """Render a side-by-side mask video with a live IoU graph underneath, from cached masks.
 
-Each panel replays one strategy over a DAVIS clip through the same call-counting Oracle the
-evaluation uses, so what you see is exactly what was scored. No model runs here: the big and
-small model masks come from the caches written by scripts/cache_davis.py. Flow is computed
-on the fly (DIS on CPU, a few seconds per clip).
+The default comparison replays cached NPU detections, recomputes DIS and the refiner,
+and displays actual detector calls and mask IoU. Use --npu-refiner for the measured
+INT8 configuration, or omit it to preview the FP32 refiner on CPU.
 
-Underneath, three graphs fill in as the clip plays, one line per panel: IoU vs DAVIS labels
+CPU and custom panels show three graphs, one line per panel: IoU vs DAVIS labels
 (full width), then compute per frame (ms, log scale, so keyframe spikes show) and total
 compute so far (s). Compute is the cost model: the calls the strategy made for that frame
 times the median ms per call from --bench. Grey ticks mark the keyframe panel's keyframes.
@@ -63,24 +62,16 @@ REGISTRY = {
     "catchup_chained": latency.CatchUpChained,
     "catchup_straight": latency.CatchUpStraight,
 }
-# Stage 7 laptop setup (README video). ms are measured live at 30 fps on the laptop: small model
-# 35.9 ms/frame (docs/npu/results.jsonl); NPU 288x512 keyframe 33 ms (median latency, every-frame
-# run in docs/eff/energy.json); in-between frame 3.7 ms of CPU for flow + snap
-# (docs/eff/offline.csv) + 0.6 ms for the INT8 refiner on the NPU (docs/eff/refiner_npu.json).
-# mj = whole-laptop energy per frame on battery above idle (docs/eff/energy.json, same session).
-# The refiner panel replays the FP32 ONNX refiner on the CPU; the NPU runs its INT8 copy.
+# Same models as docs/validation/specs.json. Battery measurements describe a session,
+# so the video reports exact call counts instead of assigning flat energy to each frame.
 NPU_PANELS = [
-    "tiny label='YOLO11n every frame (CPU)' short='Small (CPU)' mj=977",
-    "heavy cache=yolo11m-seg_288x512_int8_npu@npu key_ms=33 label='YOLO11m on NPU, every frame (live)' "
-    "short='NPU every frame' mj=309",
-    "keyframe_lab.eff:EffChained n=3 snap=0.001 snap_r=8 snap_key=True refiner_path='models/refiner_lite_m288snap.pt' "
-    "cache=yolo11m-seg_288x512_int8_npu@npu key_ms=33 cheap_ms=4.3 "
-    "label='Keyframe (YOLO11m every 3rd frame, NPU)' short='Keyframe' mj=234",
+    "heavy cache=yolo11n-seg_384x640_int8_npu@npu label='YOLO11n every frame' short=YOLO11n",
+    "heavy cache=yolo11m-seg_288x512_int8_npu@npu label='YOLO11m every frame' short=YOLO11m",
+    "keyframe_lab.eff:EffChained n=3 snap=0.001 snap_r=8 snap_key=True retry_empty=True "
+    "refiner_path=models/refiner_lite_m288snap.onnx cache=yolo11m-seg_288x512_int8_npu@npu "
+    "label='Keyframe' short=Keyframe",
 ]
-NPU_NOTE = (
-    "laptop (Ryzen AI 7 350), live 30 fps: ms = measured per frame; "
-    "mJ = whole-laptop energy per frame on battery (docs/eff)"
-)
+NPU_NOTE = "White outline = DAVIS label   ·   Color = prediction"
 CPU_NOTE = "compute = calls x median ms per call on a 4-core CPU (docs/bench, docs/lean)"
 # Stage 5 cloud CPU setup (the README video before Stage 6).
 CPU_PANELS = [
@@ -96,6 +87,7 @@ CPU_PANELS = [
 SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05"]
 SURFACE, TEXT, TEXT2, GRID = "#191919", "#efefef", "#9c9c9c", "#333333"
 GT_COLOR = "#efefef"
+RETRY_COLOR = "#ffca55"
 
 
 def hex_rgb(h: str) -> tuple[int, int, int]:
@@ -116,6 +108,7 @@ class Panel:
     masks: list = field(default_factory=list)
     infos: list = field(default_factory=list)
     ious: list = field(default_factory=list)
+    detector_calls: list = field(default_factory=list)
     frame_ms: list = field(default_factory=list)  # cost-model ms spent on each frame
     breakdown: dict = field(default_factory=dict)  # avg ms/frame per call type
     ms_per_frame: float = 0.0
@@ -156,11 +149,12 @@ def parse_spec(spec: str):
     return strat, label, flow, opts
 
 
-def load_clip(davis, cache_root, seq, gt_mode):
+def load_clip(davis, cache_root, seq, gt_mode, load_tiny=True):
     files = sorted(jpeg_dir(davis, seq).glob("*.jpg"))
     frames = np.stack([cv2.imread(str(f)) for f in files])
     run = Path(cache_root) / seq
-    heavy, tiny = MaskCache.load(run / "yolo11x-seg.npz"), MaskCache.load(run / "yolo11n-seg.npz")
+    heavy = MaskCache.load(run / "yolo11x-seg.npz")
+    tiny = MaskCache.load(run / "yolo11n-seg.npz") if load_tiny else None
     ids = load_ids(davis, seq)
     gt = person_gt(ids, heavy.masks).mask if gt_mode == "person" else ids > 0
     if frames.shape[1:3] != heavy.masks.shape[1:]:
@@ -177,7 +171,9 @@ CALLS = (
 )
 
 
-def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict, run_dir: Path):
+def run_panels(
+    specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict, run_dir: Path, refiner=None
+):
     """Replay each spec. Per-frame compute is the cost model applied to the calls the
     strategy made between two yields, i.e. the calls it needed to produce that frame.
 
@@ -189,6 +185,8 @@ def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict, run
     panels = []
     for i, spec in enumerate(specs):
         strat, label, flow, opts = parse_spec(spec)
+        if refiner is not None and getattr(strat, "refiner_path", None):
+            strat.refiner = refiner
         key_masks = heavy.masks
         if "cache" in opts:
             key_masks = MaskCache.load(run_dir / f"{opts['cache']}.npz").masks
@@ -214,7 +212,7 @@ def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict, run
             "refine": c.refine_ms,
         }
         cheap = opts.get("cheap_ms")
-        oracle = strategies.Oracle(key_masks, tiny.masks, frames, store)
+        oracle = strategies.Oracle(key_masks, tiny.masks if tiny else None, frames, store)
         p = Panel(
             spec,
             label,
@@ -231,6 +229,7 @@ def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict, run
             p.infos.append(info)
             p.ious.append(np.nan if m is None else iou(m, gt[t]))
             d = {k: getattr(oracle.counts, k) - prev[k] for k in unit}
+            p.detector_calls.append(d["heavy"] + d["tiny"])
             prev = {k: getattr(oracle.counts, k) for k in unit}
             ms = 0.0
             for k, name in CALLS:
@@ -254,13 +253,18 @@ def run_panels(specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict, run
 # ------------------------------------------------------------------ drawing
 class Fonts:
     def __init__(self, scale=1.0):
-        base = "/usr/share/fonts/truetype/dejavu/"
-        try:
-            self.title = ImageFont.truetype(base + "DejaVuSans-Bold.ttf", int(15 * scale))
-            self.body = ImageFont.truetype(base + "DejaVuSans.ttf", int(13 * scale))
-            self.small = ImageFont.truetype(base + "DejaVuSans.ttf", int(11 * scale))
-        except OSError:  # Windows / no DejaVu: PIL's built-in font
-            self.title = self.body = self.small = ImageFont.load_default()
+        for regular, bold in [
+            ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf"),
+            ("arial.ttf", "arialbd.ttf"),
+        ]:
+            try:
+                self.title = ImageFont.truetype(bold, int(15 * scale))
+                self.body = ImageFont.truetype(regular, int(13 * scale))
+                self.small = ImageFont.truetype(regular, int(11 * scale))
+                return
+            except OSError:
+                continue
+        self.title = self.body = self.small = ImageFont.load_default()
 
 
 def overlay(frame, mask, color, gt):
@@ -295,7 +299,7 @@ def _plot(
     """One live line chart in `box` = (x0, y0, x1, y1): title + per-series current value on
     top, recessive grid, lines drawn up to frame t, a dot on the current value, a cursor."""
     x0, y0, x1, y1 = box
-    gx0, gx1, gy0, gy1 = x0 + 44, x1 - 16, y0 + 42, y1 - 10
+    gx0, gx1, gy0, gy1 = x0 + 44, x1 - 16, y0 + 58, y1 - 10
     if log:
         lo, hi = np.log10(1.0), np.log10(ymax)
         Y = lambda v: int(gy1 - (np.log10(max(v, 1.0)) - lo) / (hi - lo) * (gy1 - gy0))  # noqa: E731
@@ -322,9 +326,93 @@ def _plot(
         if pts:
             cv2.circle(canvas, pts[-1], 4, bgr(color), -1, cv2.LINE_AA)
         txt = f"{label}: {cur}"
-        cv2.rectangle(canvas, (lx, y0 + 27), (lx + 10, y0 + 37), bgr(color), -1)
-        texts.append(((lx + 15, y0 + 24), txt, fonts.small, TEXT))
+        cv2.rectangle(canvas, (lx, y0 + 34), (lx + 10, y0 + 44), bgr(color), -1)
+        texts.append(((lx + 15, y0 + 31), txt, fonts.small, TEXT))
         lx += int(fonts.small.getlength(txt)) + 32
+
+
+def comparison(t, frames, gt, panels, seq, fonts, pw, speed, keys, note):
+    """The three NPU panels share a fixed canvas even when source aspect ratios differ."""
+    head, ph, width = 64, round(pw * 9 / 16), 3 * pw
+    h, w = frames.shape[1:3]
+    scale = min(pw / w, ph / h)
+    ih, iw = round(h * scale), round(w * scale)
+    y = head + (ph - ih) // 2
+    graph = head + ph
+    bottom = graph + GRAPH_H
+    canvas = np.full((bottom + 78, width, 3), bgr(SURFACE), np.uint8)
+    total = len(frames)
+    texts = []
+    for i, p in enumerate(panels):
+        x = i * pw
+        left = x + (pw - iw) // 2
+        img = overlay(frames[t], p.masks[t], p.color, gt[t])
+        canvas[y : y + ih, left : left + iw] = cv2.resize(
+            img, (iw, ih), interpolation=cv2.INTER_AREA
+        )
+        cv2.rectangle(canvas, (x, 0), (x + pw - 1, 4), bgr(p.color), -1)
+        texts.append(((x + 14, 10), p.label, fonts.title, TEXT))
+        calls = sum(p.detector_calls[: t + 1])
+        sub = f"IoU {p.ious[t]:.2f}    ·    YOLO calls {calls} / {t + 1}"
+        texts.append(((x + 14, 36), sub, fonts.body, TEXT))
+
+    k = panels[-1]
+    retry = k.infos[t]["retry"]
+    tag = "Retry" if retry else "YOLO11m" if k.detector_calls[t] else "Flow + refiner"
+    if not k.masks[t].any():
+        tag += "   ·   empty mask"
+    x = 2 * pw + 12
+    cv2.rectangle(
+        canvas,
+        (x, y + 10),
+        (x + 18 + int(fonts.body.getlength(tag)), y + 41),
+        bgr(RETRY_COLOR if retry else SURFACE),
+        -1,
+    )
+    texts.append(((x + 9, y + 15), tag, fonts.body, SURFACE if retry else TEXT))
+
+    _plot(
+        canvas,
+        texts,
+        fonts,
+        (0, graph, width, bottom),
+        "Mask IoU by frame    ·    Legend shows the mean so far",
+        [(p.color, p.ious, p.short, f"{np.mean(p.ious[: t + 1]):.3f}") for p in panels],
+        t,
+        total,
+        1.0,
+        lambda v: f"{v:.1f}",
+        ylabels=(0, 0.5, 1),
+    )
+    texts.append(((14, bottom + 10), "Keyframe calls", fonts.body, TEXT))
+    # One slot per frame. Retry calls are highlighted separately.
+    start = 160
+    slot = (width - start - 16) / total
+    for j in range(total):
+        color = GRID if j <= t else "#232323"
+        if j <= t and k.detector_calls[j]:
+            color = RETRY_COLOR if k.infos[j]["retry"] else k.color
+        cv2.rectangle(
+            canvas,
+            (int(start + j * slot), bottom + 12),
+            (int(start + (j + 1) * slot) - 2, bottom + 28),
+            bgr(color),
+            -1,
+        )
+    footer = (
+        f"DAVIS 2017   /   {seq}   ·   Frame {t + 1} of {total}   ·   {speed:g}x speed   ·   {note}"
+    )
+    texts.append(((14, bottom + 46), footer, fonts.small, TEXT2))
+    if any(info["retry"] for info in k.infos):
+        cv2.rectangle(
+            canvas, (width - 120, bottom + 47), (width - 103, bottom + 62), bgr(RETRY_COLOR), -1
+        )
+        texts.append(((width - 95, bottom + 45), "Retry", fonts.small, TEXT))
+    im = Image.fromarray(canvas[..., ::-1])
+    draw = ImageDraw.Draw(im)
+    for xy, txt, font, fill in texts:
+        draw.text(xy, txt, font=font, fill=fill)
+    return np.asarray(im)[..., ::-1].copy()
 
 
 def compose(t, frames, gt, panels, seq, fonts, pw, speed, keys, note):
@@ -496,7 +584,12 @@ def main():
         "--preset",
         default="npu",
         choices=["npu", "cpu"],
-        help="default panels, bench and footer: npu = Stage 6 laptop (README), cpu = Stage 5 cloud CPU",
+        help="default panels, bench and footer: npu = validated laptop config, cpu = Stage 5 cloud CPU",
+    )
+    ap.add_argument(
+        "--npu-refiner",
+        action="store_true",
+        help="use the INT8 refiner on the NPU for the default comparison",
     )
     ap.add_argument(
         "--panel", action="append", help="strategy spec, repeatable (replaces the preset's panels)"
@@ -512,33 +605,61 @@ def main():
     ap.add_argument("--gif", help="also write a GIF preview here (README-friendly, no title cards)")
     ap.add_argument("--gif-width", type=int, default=960)
     ap.add_argument("--gif-fps", type=float, default=10)
+    ap.add_argument("--gif-colors", type=int, default=128, help="palette size (4 to 256)")
     ap.add_argument(
         "--gif-seqs", nargs="*", help="only these clips go in the GIF (default: the first)"
     )
     a = ap.parse_args()
+    if a.npu_refiner and (a.panel or a.preset != "npu"):
+        ap.error("--npu-refiner applies only to the default NPU comparison")
+    with tempfile.TemporaryDirectory() as tmp:
+        render(a, Path(tmp))
 
+
+def render(a, tmp):
     npu = a.preset == "npu"
+    compare = npu and not a.panel
+    compose_frame = comparison if compare else compose
+    refiner = None
+    if a.npu_refiner:
+        from keyframe_lab.ort_seg import make_session
+        from keyframe_lab.refiner_lite import RefinerLite
+
+        cv2.setNumThreads(4)
+        refiner = RefinerLite.load("models/refiner_lite_m288snap.onnx", onnx=True)
+        refiner._ort = make_session("models/refiner_lite_m288snap_int8.onnx", "npu")
+        if refiner._ort.get_providers()[0] != "VitisAIExecutionProvider":
+            raise RuntimeError(refiner._ort.get_providers())
     a.bench = a.bench or ("docs/video/bench_laptop.json" if npu else "docs/bench/bench.json")
     a.note = a.note or (NPU_NOTE if npu else CPU_NOTE)
-    bench = json.loads(Path(a.bench).read_text())
-    cost = CostModel(
-        bench["heavy_ms"], bench["tiny_ms"], 0.0, bench["warp_ms"], bench.get("refine_ms", 0.0)
+    if compare and not a.npu_refiner:
+        a.note += "   ·   FP32 refiner preview"
+    bench = {} if compare else json.loads(Path(a.bench).read_text())
+    cost = (
+        CostModel(0.0)
+        if compare
+        else CostModel(
+            bench["heavy_ms"], bench["tiny_ms"], 0.0, bench["warp_ms"], bench.get("refine_ms", 0.0)
+        )
     )
     specs = a.panel or (NPU_PANELS if npu else CPU_PANELS)
-    fonts = Fonts()
-    tmp = Path(tempfile.mkdtemp())
+    fonts = Fonts(1.4 if compare else 1)
     seg_files, gif_files, summary = [], [], []
     gif_seqs = set(a.gif_seqs or a.seq[:1])
     out_fps = None
     for si, seq in enumerate(a.seq):
-        frames, heavy, tiny, gt, fps, run_dir = load_clip(a.davis, a.cache_root, seq, a.gt)
+        frames, heavy, tiny, gt, fps, run_dir = load_clip(
+            a.davis, a.cache_root, seq, a.gt, not compare
+        )
         out_fps = out_fps or fps * a.speed
-        panels = run_panels(specs, frames, heavy, tiny, gt, cost, bench, run_dir)
+        panels = run_panels(specs, frames, heavy, tiny, gt, cost, bench, run_dir, refiner)
         keys = keyframes(panels)
         clip_dir = tmp / f"{si:02d}_{seq}"
         clip_dir.mkdir()
         n = 0
-        first = compose(0, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys, a.note)
+        first = compose_frame(
+            0, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys, a.note
+        )
         card = title_card(
             first.shape,
             [
@@ -556,7 +677,7 @@ def main():
             img = (
                 first
                 if t == 0
-                else compose(
+                else compose_frame(
                     t, frames, gt, panels, seq, fonts, a.panel_width, a.speed, keys, a.note
                 )
             )
@@ -586,7 +707,7 @@ def main():
             ]
         )
         seg_files.append(seg)
-        if seq in gif_seqs:  # GIF preview: same frames without the title card
+        if a.gif and seq in gif_seqs:  # GIF preview: same frames without the title card
             gseg = tmp / f"{si:02d}_gif.mp4"
             ffmpeg(
                 [
@@ -608,26 +729,28 @@ def main():
                 ]
             )
             gif_files.append(gseg)
-        row = {
-            "seq": seq,
-            **{
-                p.label: {
-                    "mean_iou": round(float(np.nanmean(p.ious)), 3),
-                    "ms_per_frame": round(p.ms_per_frame, 1),
-                    "ms_per_frame_by_call": {k: round(v, 1) for k, v in p.breakdown.items()},
-                    "max_frame_ms": round(max(p.frame_ms), 1),
-                    **({"mj_per_frame": p.mj_per_frame} if p.mj_per_frame is not None else {}),
-                }
-                for p in panels
-            },
-        }
+        row = {"seq": seq, "frames": len(frames)}
+        for p in panels:
+            row[p.label] = {
+                "mean_iou": float(np.nanmean(p.ious)),
+                "detector_calls": sum(p.detector_calls),
+                "retry_frames": [t for t, info in enumerate(p.infos) if info.get("retry")],
+            }
+            if not compare:
+                row[p.label].update(
+                    ms_per_frame=round(p.ms_per_frame, 1),
+                    ms_per_frame_by_call={k: round(v, 1) for k, v in p.breakdown.items()},
+                    max_frame_ms=round(max(p.frame_ms), 1),
+                )
+                if p.mj_per_frame is not None:
+                    row[p.label]["mj_per_frame"] = p.mj_per_frame
         summary.append(row)
         print(json.dumps(row), flush=True)
 
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     lst = tmp / "list.txt"
-    lst.write_text("".join(f"file '{s}'\n" for s in seg_files))
+    lst.write_text("".join(f"file '{s.name}'\n" for s in seg_files))
     ffmpeg(
         [
             "-f",
@@ -646,17 +769,22 @@ def main():
     print("wrote", out)
     if a.gif:
         glst = tmp / "gif.txt"
-        glst.write_text("".join(f"file '{s}'\n" for s in gif_files))
+        glst.write_text("".join(f"file '{s.name}'\n" for s in gif_files))
+        # Include the rare retry color when choosing the palette. The padding is
+        # on the palette branch only and never appears in the output frames.
+        reserve = f"pad=iw:ih+6:color={RETRY_COLOR}," if compare else ""
         vf = (
             f"fps={a.gif_fps:g},scale={a.gif_width}:-1:flags=lanczos,split[s0][s1];"
-            f"[s0]palettegen=max_colors=128:stats_mode=full[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"
+            f"[s0]{reserve}palettegen=max_colors={a.gif_colors}:stats_mode=full[p];"
+            "[s1][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle"
         )
         Path(a.gif).parent.mkdir(parents=True, exist_ok=True)
         ffmpeg(["-f", "concat", "-safe", "0", "-i", str(glst), "-vf", vf, "-loop", "0", a.gif])
         print("wrote", a.gif)
-    Path(out.with_suffix(".json")).write_text(
-        json.dumps({"panels": specs, "clips": summary}, indent=1)
-    )
+    result = {"panels": specs, "clips": summary}
+    if compare:
+        result["refiner"] = "INT8 NPU" if a.npu_refiner else "FP32 CPU"
+    out.with_suffix(".json").write_text(json.dumps(result, indent=2) + "\n")
 
 
 if __name__ == "__main__":
