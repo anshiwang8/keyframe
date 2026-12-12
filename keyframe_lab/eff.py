@@ -63,6 +63,7 @@ class Dis:
     def __init__(self, preset="ultrafast", scale=1.0, vr=None, ocl=False):
         self.scale, self.ocl = scale, ocl
         self._dis = cv2.DISOpticalFlow_create(PRESETS[preset])
+        self._finest_scale = self._dis.getFinestScale()
         if vr is not None:
             self._dis.setVariationalRefinementIterations(int(vr))
 
@@ -75,6 +76,8 @@ class Dis:
             src = cv2.resize(src, (sw, sh), interpolation=cv2.INTER_AREA)
         else:
             sw, sh = w, h
+        # OpenCV can lower this setting for a small input and retain it on later calls.
+        self._dis.setFinestScale(self._finest_scale)
         if self.ocl:
             f = self._dis.calc(
                 cv2.UMat(np.ascontiguousarray(dst)), cv2.UMat(np.ascontiguousarray(src)), None
