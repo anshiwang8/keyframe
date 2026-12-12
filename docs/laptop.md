@@ -1,6 +1,7 @@
 # Running on the laptop: CPU, iGPU and NPU
 
-Setup and benchmarking on Windows. Results are in [Stage 6](npu/README.md).
+For the current benchmark use the [validation protocol](validation/README.md).
+The earlier CPU, iGPU and NPU comparison is in [Stage 6](npu/README.md).
 
 ## Timing and energy benchmarks
 
@@ -84,7 +85,7 @@ pip install onnxruntime-windowsml "wasdk-Microsoft.Windows.AI.MachineLearning[al
   "wasdk-Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap[all]==1.8.260508005" `
   numpy opencv-python onnx pandas psutil pillow
 pip install --no-deps -e .
-python -c "import keyframe_lab.ort_seg as o; print(o.make_session('weights/yolo11m-seg_384x640_int8_npu.onnx', 'npu').get_providers())"
+python -c "import keyframe_lab.ort_seg as o; print(o.make_session('weights/yolo11m-seg_288x512_int8_npu.onnx', 'npu').get_providers())"
 ```
 
 The last line should list `VitisAIExecutionProvider` first; the first call compiles the model

@@ -1,5 +1,13 @@
 # How evaluation works
 
+The [current NPU comparison](validation/README.md) runs the detector and refiner
+on demand, logs the actual detector calls and reports the eight DAVIS validation
+clips separately from the 28 clips used for refiner development. The dataset
+selection below is shared across stages. The current pipeline uses 288×512
+YOLO11m and 384×640 YOLO11n inputs, timed replay and a battery trace.
+
+## Earlier CPU experiments
+
 1. Run the big model and the small model once on every frame of every clip, and cache the
    masks with per-frame latency.
 2. Replay each strategy from the caches through an `Oracle` that counts every big-model,
@@ -24,7 +32,7 @@ decision for each clip is in [`docs/stage2/sequences.csv`](stage2/sequences.csv)
 contact sheet [`docs/stage2/davis_spot_check.jpg`](stage2/davis_spot_check.jpg) shows DAVIS
 person labels in green and the big model's outline in red.
 
-## Assumptions
+## Assumptions for the earlier CPU experiments
 
 - **Instances are unioned** into one person/background mask.
 - **Both-empty frames score 1.0** for the pseudo-GT metric. DAVIS metrics skip frames with no
