@@ -1,8 +1,10 @@
 import numpy as np
 import pytest
 
+from keyframe_lab.eff import Dis
 from keyframe_lab.evaluate import CostModel, evaluate
 from keyframe_lab.flow import DISFlow, compose, fb_confidence, warp
+from keyframe_lab.lean import CropFlow
 from keyframe_lab.strategies import FlowStore, HoldLast, Oracle, WarpChained, WarpStraight
 
 
@@ -147,3 +149,18 @@ def test_refiner_starts_as_identity():
     soft[20:60, 30:90] = 1
     out = Refiner(TinyUNet(), size=64)(frame, soft, None)
     assert ((out > 0.5) == (soft > 0.5)).all()
+
+
+@pytest.mark.parametrize("factory", [Dis, CropFlow, DISFlow])
+def test_dis_large_frame_is_independent_of_prior_small_crop(factory):
+    rng = np.random.default_rng(3)
+    a = rng.integers(0, 255, (240, 320), dtype=np.uint8)
+    b = np.roll(a, 2, axis=1)
+    reused = factory(preset="ultrafast", scale=1.0)
+    reused(a[:64, :64].copy(), b[:64, :64].copy())
+
+    actual = reused(a, b)
+    expected = factory(preset="ultrafast", scale=1.0)(a, b)
+    if factory is DISFlow:
+        actual, expected = actual.flow, expected.flow
+    np.testing.assert_allclose(actual, expected, atol=1e-5)
