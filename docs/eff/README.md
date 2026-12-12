@@ -1,4 +1,9 @@
-# Stage 7: making keyframing cheaper, for drones
+# Stage 7 efficiency experiments
+
+> **Historical results.** These runs predate the DIS scale correction and
+> detection retry. For the current accuracy, latency and battery comparison,
+> see [Keyframe validation](../validation/README.md). The scope here is a
+> laptop replay and simulated camera shake. No drone was tested.
 
 Goal: test every idea for making the keyframe pipeline (YOLO11m-seg INT8 288x512 on the NPU on
 keyframes, DIS warp in between) more efficient, pick the best, and say what to deploy on a
@@ -18,15 +23,11 @@ a few pixels off; snapping fixes that, and it stops the chained warp from smeari
 INT8, 0.6 ms per call on the NPU. It adds +0.004 IoU at N=2 and +0.016 at N=8 on top of the
 snap (held-out val clips).
 
-**Recommended: Keyframe.** This config (YOLO11m-seg on the NPU on every 3rd frame, DIS warp in
-between, edge snap, NPU refiner) is the pipeline the main README calls Keyframe. On a drone, add
-the gyro pre-warp.
-Live at 30 fps it scores 0.791 IoU against 0.771 for the NPU on every frame (the old live
-best), with a third of the big-model calls and 1.18 CPU cores instead of 1.44. On battery it
-uses 234 mJ per frame (whole system, above idle) against 309 for NPU every frame and 977 for
-the small model. On the 8
-held-out clips it scores 0.800 against 0.802 for raw NPU every frame. Under strong drone
-shake the gyro pre-warp adds +0.011 at N=3 and +0.030 at N=8.
+**Original Keyframe configuration.** YOLO11m-seg ran on the NPU every third frame,
+with DIS warp, edge snapping and an NPU refiner. It scored 0.800 IoU on the eight
+validation clips, compared with 0.802 for raw YOLO11m and 0.820 with edge snapping
+every frame. In the separate simulated shake experiment, a gyro pre-warp added
+0.011 IoU at N=3 and 0.030 at N=8 under strong shake.
 
 ### Ranked: live runs, frames paced at 30 fps, all 36 clips
 
@@ -47,13 +48,11 @@ rows within this table.
 | ref | NPU every 2nd frame + warp (Stage 6) | 0.761 | 0.635 | 1/2 | 33.4 | 32 ms | 1.16 | 1163 MB |
 | ref | Small model every frame, CPU | 0.756 | 0.605 | 0 | 44.4 (falls behind) | 370 ms | 7.89 | 1154 MB |
 
-\* The refiner was trained on the 28 DAVIS train clips among these 36, so its all-clip IoU is
-optimistic. Held-out numbers (8 val clips, offline, same masks as live) are below; on those the
-refiner still adds +0.004 to +0.016.
-
-Ranking: IoU and CPU cores matter most on a drone (the CPU is what stays awake and burns power
-between NPU calls), then big-model calls. Rank 1 matches the best IoU of every-frame snap with a
-third of the NPU calls, 18% fewer CPU cores, and it keeps the median latency at one frame.
+\* The 36 clips include 24 used for refiner fitting and four for checkpoint selection.
+The two 0.791 scores in this table are rounded all-clip results. They do not
+establish equal validation accuracy. The call fractions describe YOLO detections
+only. The refiner also uses the NPU. The original ranking prioritized all-clip
+IoU, CPU use and detector calls.
 
 ### Offline, every lever (cached NPU masks, `docs/eff/offline.csv`)
 
@@ -133,7 +132,7 @@ bring it near the plain warp's cost.
   NPU, where the current in-between frame runs no network at all (3.7 ms of CPU, or +0.6 ms of
   NPU for the refiner). It would raise per-frame NPU energy, and it needs GPU training. Skipped.
 
-## What to deploy on a drone
+## Candidate settings for a future drone test
 
 1. Keyframe model: YOLO11m-seg INT8 288x512 on the NPU, every 3rd frame (N=4 if the battery
    matters more than ~0.006 IoU).
@@ -148,8 +147,8 @@ bring it near the plain warp's cost.
 
 Measured on battery (79% down to 38%), HWiNFO logging, 120 s idle baseline, frames paced at 30
 fps, 2 rounds in rotated order (`docs/eff/energy.json`, specs in `docs/eff/energy_specs.json`).
-Energy per frame is above idle, over the clips' own time windows. "Whole system" is the battery
-discharge rate, the number that matters on a drone; CPU package and NPU are HWiNFO's sensors.
+Energy per frame is above idle, over the clips' own time windows. The whole-system
+column uses battery discharge. The CPU package and NPU columns use HWiNFO sensors.
 
 | Config | IoU | Whole system mJ/frame | CPU package mJ/frame | NPU mJ/frame | CPU cores | Median latency |
 |---|---|---|---|---|---|---|
@@ -159,16 +158,19 @@ discharge rate, the number that matters on a drone; CPU package and NPU are HWiN
 | Small every frame, CPU | 0.756 | 977 (1007 / 947) | 750 | 0 | 7.74 | 1055 ms (falls behind) |
 | Small every frame + snap, CPU | 0.774 | 1111 (1114 / 1107) | 796 | 0 | 7.74 | 1361 ms (falls behind) |
 
-Keyframe uses **24% less whole-system energy per frame than NPU every frame**
-while scoring +0.020 IoU, and 32% less than NPU every frame + snap at the same IoU. It uses 4.2x
-less than the small model, which also scores lower (0.756, or 0.774 with the same snap) and
-can't keep up at 30 fps. The two rounds of each config agree within 10%.
+In this historical session Keyframe used **24% less energy above idle** than
+raw YOLO11m every frame and 32% less than YOLO11m every frame with snapping.
+Including idle draw, the differences were about 6% and 13%. Compare configurations
+within a session because the idle power and the workload both changed between runs.
 
 The NPU itself is a small part of the bill (22-38 mJ per frame); most of the saving is CPU and
 SoC time not spent around each NPU call. That is why E2 (getting the two float blocks onto the
 NPU) is the next lever.
 
 ## Reproduce
+
+The original sweep commands below refer to the [Stage 7 revision](https://github.com/anshiwang8/keyframe/tree/185c8e5).
+For a complete replay of the current comparison use the [validation commands](../validation/README.md#reproduce-the-checks).
 
 ```bash
 PYTHONPATH=. python scripts/run_eff.py data/DAVIS --grid main --workers 8      # A/B/C levers
@@ -183,7 +185,7 @@ for L in strong mild; do
   PYTHONPATH=. python scripts/run_eff.py data/DAVIS --grid ego --ego runs/ego/$L --workers 3
 done
 PYTHONPATH=. python scripts/run_eff.py data/DAVIS --grid final --workers 6
-bash runs/eff/timing.sh   # serial, idle machine: cheap-path timing, refiner/NPU latency, live runs
+# The original local timing wrapper was not versioned. The raw results are in this directory.
 PYTHONPATH=. python scripts/eff_report.py
 ```
 

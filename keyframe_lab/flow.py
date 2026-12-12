@@ -44,6 +44,7 @@ class DISFlow:
         self.preset, self.scale = preset, scale
         self.name = f"dis-{preset}" + (f"@{scale:g}" if scale != 1 else "")
         self._dis = cv2.DISOpticalFlow_create(PRESETS[preset])
+        self._finest_scale = self._dis.getFinestScale()
 
     def __call__(self, dst: np.ndarray, src: np.ndarray) -> FlowResult:
         t0 = time.perf_counter()
@@ -52,6 +53,8 @@ class DISFlow:
         if self.scale != 1:
             a = cv2.resize(a, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
             b = cv2.resize(b, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
+        # OpenCV can lower this setting for a small input and retain it on later calls.
+        self._dis.setFinestScale(self._finest_scale)
         f = self._dis.calc(a, b, None)
         if self.scale != 1:
             f = cv2.resize(f, (w, h), interpolation=cv2.INTER_LINEAR) / self.scale

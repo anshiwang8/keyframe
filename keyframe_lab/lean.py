@@ -55,8 +55,11 @@ class CropFlow:
     def __init__(self, preset: str = "fast", scale: float = 1.0):
         self.preset, self.scale = preset, scale
         self._dis = cv2.DISOpticalFlow_create(PRESETS[preset])
+        self._finest_scale = self._dis.getFinestScale()
 
     def __call__(self, dst_g: np.ndarray, src_g: np.ndarray) -> np.ndarray:
+        # OpenCV can lower this setting for a small input and retain it on later calls.
+        self._dis.setFinestScale(self._finest_scale)
         h, w = dst_g.shape
         s = self.scale
         if s != 1:
