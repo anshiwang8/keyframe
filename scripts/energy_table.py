@@ -1,11 +1,12 @@
 """Markdown table of energy per frame from bench_pipeline.py e2e --davis --power output.
 
     python scripts/energy_table.py docs/energy/energy.json
+    python scripts/energy_table.py docs/validation/energy.json
 
-Runs are dropped when the logger has a sampling gap over 1 s inside the run (the laptop slept) or
-when they started at or below --saver % on battery (Windows Energy Saver turns on at 30% by
-default and throttles everything). Net = mean power during the clips minus the idle baseline,
-times time in the clips, per frame; mean ± std over the remaining runs.
+Reject runs with a sampling gap over 1 s in any clip or a starting charge at or below --saver.
+WMI requires battery power and charge above the cutoff at both endpoints. The WMI table
+reports total and above-idle energy separately, with split scores when --details was used.
+Values are means over retained runs. The ± figures are population standard deviations.
 """
 
 import argparse
@@ -28,7 +29,8 @@ def main():
     p.add_argument("energy_json")
     p.add_argument("--saver", type=float, default=30)
     a = p.parse_args()
-    d = json.load(open(a.energy_json))
+    with open(a.energy_json) as f:
+        d = json.load(f)
     groups, dropped = collections.defaultdict(list), []
     wmi = d["meta"].get("power") == "wmi"
     for r in d["results"]:
@@ -63,8 +65,23 @@ def main():
         if not np.isfinite(watts) or watts <= 0:
             raise SystemExit("No valid idle discharge rate. Run on battery with WMI logging.")
         print(f"Idle discharge {watts:.2f} W\n")
+        if groups and all(
+            "val_iou" in r and "detector_calls" in r for rs in groups.values() for r in rs
+        ):
+            print(
+                "| Config | validation frames | validation IoU | validation p10 | YOLO calls (all) |"
+            )
+            print("|---|---|---|---|---|")
+            for lab, rs in groups.items():
+                print(
+                    f"| {lab} | {rs[0]['val_frames']} | "
+                    f"{np.mean([r['val_iou'] for r in rs]):.4f} | "
+                    f"{np.mean([r['val_p10'] for r in rs]):.4f} | "
+                    f"{np.mean([r['detector_calls'] for r in rs]):g} |"
+                )
+            print()
         print(
-            "| Config | runs | IoU | total mJ/frame | above idle mJ/frame | CPU cores | p95 ms | over budget |"
+            "| Config | runs | all IoU | total mJ/frame | above idle mJ/frame | CPU cores | p50 / p95 ms | over budget |"
         )
         print("|---|---|---|---|---|---|---|---|")
         for lab, rs in groups.items():
@@ -73,7 +90,7 @@ def main():
                 return np.mean([r[key] for r in rs])
 
             latency = (
-                f"{avg('latency_ms_p95'):.1f} | {avg('frac_over_frame_interval'):.1%}"
+                f"{avg('latency_ms_p50'):.1f} / {avg('latency_ms_p95'):.1f} | {avg('frac_over_frame_interval'):.1%}"
                 if rs[0].get("pace_fps")
                 else "— | —"
             )

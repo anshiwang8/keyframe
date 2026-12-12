@@ -27,6 +27,7 @@ def test_battery_energy_uses_only_clip_windows(tmp_path, monkeypatch, capsys):
         iou_davis=0.8,
         cpu_cores_busy=1,
         pace_fps=30,
+        latency_ms_p50=17,
         latency_ms_p95=42,
         frac_over_frame_interval=0.2,
     )
@@ -46,7 +47,9 @@ def test_battery_energy_uses_only_clip_windows(tmp_path, monkeypatch, capsys):
     assert row["mj_per_frame"] == pytest.approx(100)
     monkeypatch.setattr("sys.argv", ["energy_table.py", args.out])
     energy_table.main()
-    assert "| test | 1 | 0.8000 | 400 | 100 | 1.00 | 42.0 | 20.0% |" in capsys.readouterr().out
+    assert (
+        "| test | 1 | 0.8000 | 400 | 100 | 1.00 | 17.0 / 42.0 | 20.0% |" in capsys.readouterr().out
+    )
     with open(args.out) as f:
         log = json.load(f)
     log["results"] = [
