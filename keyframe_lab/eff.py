@@ -25,6 +25,9 @@ Adaptive keyframe spacing (`trigger`, `tau`, `n` = max gap, `min_gap`)
 - "motion": accumulated mean |flow| inside the mask since the keyframe, in pixels.
 - "area": relative change in mask area since the keyframe.
 
+Recovery (`retry_empty`): if a scheduled keyframe loses a nonempty mask, check the next
+frame once. Keep the original schedule and respect the empty result on the missed frame.
+
 Drone ego-motion (`ego`): pre-warp the previous frame with a rotation homography before DIS, so
 flow only has to explain the subject's own motion.
 - "gyro": the homography comes from `oracle.homs[t]` (noisy gyro, see scripts/ego.py).
@@ -63,6 +66,7 @@ class Dis:
     def __init__(self, preset="ultrafast", scale=1.0, vr=None, ocl=False):
         self.scale, self.ocl = scale, ocl
         self._dis = cv2.DISOpticalFlow_create(PRESETS[preset])
+        self._finest_scale = self._dis.getFinestScale()
         if vr is not None:
             self._dis.setVariationalRefinementIterations(int(vr))
 
@@ -75,6 +79,8 @@ class Dis:
             src = cv2.resize(src, (sw, sh), interpolation=cv2.INTER_AREA)
         else:
             sw, sh = w, h
+        # OpenCV can lower this setting for a small input and retain it on later calls.
+        self._dis.setFinestScale(self._finest_scale)
         if self.ocl:
             f = self._dis.calc(
                 cv2.UMat(np.ascontiguousarray(dst)), cv2.UMat(np.ascontiguousarray(src)), None
@@ -121,6 +127,33 @@ def klt_homography(prev_g, g, exclude=None, max_pts=200):
 
 
 @dataclass
+class _Keyframes:
+    """Shared schedule for cached and live inference. Retries never move the next regular call."""
+
+    n: int
+    retry_empty: bool
+    due: int = 0
+    last: int = 0
+    retry: bool = False
+
+    def observe(self, t, previous, current):
+        """Record a detector call, including early triggers. Return whether it was a retry."""
+        retry = self.retry
+        self.last = t
+        if not retry:
+            self.due = t + self.n
+        self.retry = (
+            self.retry_empty
+            and not retry
+            and self.n > 1
+            and previous is not None
+            and not (current > 0.5).any()
+            and bool((previous > 0.5).any())
+        )
+        return retry
+
+
+@dataclass
 class EffChained:
     n: int = 2
     preset: str = "ultrafast"
@@ -144,6 +177,7 @@ class EffChained:
     )
     label: str = ""
     name: str = "eff"
+    retry_empty: bool = False
     _grid: tuple = field(default=None, repr=False)
 
     @property
@@ -168,6 +202,8 @@ class EffChained:
             s += f" refiner={self.refiner_tag}"
         if self.trigger:
             s += f" trig={self.trigger}>{self.tau:g}"
+        if self.retry_empty:
+            s += " retry_empty"
         return s + f" N={self.n}"
 
     def _grids(self, h, w):
@@ -285,14 +321,15 @@ class EffChained:
         homs = getattr(oracle, "homs", None)
         soft = anchor_g = prev_g = None
         H_acc = np.eye(3)  # anchor -> previous frame
-        k = 0
+        keys = _Keyframes(self.n, self.retry_empty)
         motion_acc = 0.0
         area0 = 1.0
         for t in range(oracle.num_frames):
             frame = oracle.frame(t)
             t0 = time.perf_counter()
             g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            fire = t == 0 or t - k >= self.n
+            fire = t >= keys.due or keys.retry
+            retry = False
             flowed = False
             sig = np.nan
             if not fire:
@@ -324,11 +361,11 @@ class EffChained:
                     sig = motion_acc
                 elif self.trigger == "area":
                     sig = abs(float((soft > 0.5).sum()) / area0 - 1)
-                if self.trigger and t - k >= self.min_gap and sig > self.tau:
+                if self.trigger and t - keys.last >= self.min_gap and sig > self.tau:
                     fire = True
             cheap_ms = (time.perf_counter() - t0) * 1e3
             if fire:
-                k = t
+                previous = soft
                 soft = oracle.heavy(t).astype(np.float32)
                 if self.snap_key:
                     t1 = time.perf_counter()
@@ -336,6 +373,7 @@ class EffChained:
                     cheap_ms += (
                         time.perf_counter() - t1
                     ) * 1e3  # billed, though keyframe cheap_ms isn't pooled
+                retry = keys.observe(t, previous, soft)
                 anchor_g, H_acc, motion_acc = g, np.eye(3), 0.0
                 area0 = max(1.0, float((soft > 0.5).sum()))
             out = soft
@@ -349,7 +387,8 @@ class EffChained:
                 out > 0.5,
                 {
                     "keyframe": fire,
-                    "since_key": t - k,
+                    "retry": retry,
+                    "since_key": t - keys.last,
                     "cheap_ms": cheap_ms,
                     "flowed": flowed,
                     "sig": sig,
@@ -369,14 +408,16 @@ class EffPipeline:
         self.reset()
 
     def reset(self):
-        self.t, self.k, self.soft, self.anchor_g = -1, 0, None, None
+        self.t, self.soft, self.anchor_g = -1, None, None
+        self.keys = _Keyframes(self.cfg.n, self.cfg.retry_empty)
 
     def step(self, frame):
         t0 = time.perf_counter()
         c = self.cfg
         self.t += 1
         g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        fire = self.t == 0 or self.t - self.k >= c.n
+        fire = self.t >= self.keys.due or self.keys.retry
+        retry = False
         if not fire:
             if c.gate is None or c._moved(self.soft, g, self.anchor_g) >= c.gate:
                 self.soft = c._step(self.soft, g, self.anchor_g)[0]
@@ -385,10 +426,16 @@ class EffPipeline:
             if self.refiner is not None:
                 out = self.refiner(frame, self.soft)
         else:
-            self.k = self.t
+            previous = self.soft
             self.soft = self.heavy(frame).mask.astype(np.float32)
             if c.snap_key:
                 self.soft = c._snap_full(self.soft, g)
+            retry = self.keys.observe(self.t, previous, self.soft)
             self.anchor_g = g
             out = self.soft
-        return out > 0.5, {"ms": (time.perf_counter() - t0) * 1e3, "keyframe": fire}
+        return out > 0.5, {
+            "ms": (time.perf_counter() - t0) * 1e3,
+            "keyframe": fire,
+            "retry": retry,
+            "since_key": self.t - self.keys.last,
+        }

@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from keyframe_lab.cache import MaskCache  # noqa: E402
-from keyframe_lab.davis import jpeg_dir, load_ids, person_gt  # noqa: E402
+from keyframe_lab.davis import jpeg_dir, load_ids, person_gt, split  # noqa: E402
 from keyframe_lab.masks import iou  # noqa: E402
 from keyframe_lab.video import load_frames  # noqa: E402
 
@@ -60,6 +60,8 @@ def paced(frames, fps, arrivals=None):
 
 def build(spec, threads):
     mode = spec["mode"]
+    if spec.get("retry_empty") and mode != "eff":
+        raise ValueError("retry_empty requires mode 'eff'")
     if mode == "tiny":
         import torch
 
@@ -131,6 +133,7 @@ def build(spec, threads):
             snap_r=spec.get("snap_r", 8),
             snap_key=spec.get("snap_key", False),
             gate=spec.get("gate"),
+            retry_empty=spec.get("retry_empty", False),
         )
         ref = None
         if spec.get("refiner"):
@@ -144,6 +147,8 @@ def build(spec, threads):
         p = EffPipeline(heavy, cfg, ref)
 
         class Eff:
+            refiner_providers = ref._ort.get_providers() if ref is not None else None
+
             def run(self, frames):
                 p.reset()
                 for f in frames:
@@ -178,12 +183,18 @@ def main():
     p.add_argument("--threads", type=int, default=4, help="torch / ORT CPU threads (PR 7 used 4)")
     p.add_argument("--out", default="runs/npu_async/results.jsonl")
     p.add_argument(
+        "--details",
+        action="store_true",
+        help="include validation-split IoU, per-clip results and sync/eff detector call counts",
+    )
+    p.add_argument(
         "--windows",
         action="store_true",
         help="also log each clip's [start, end] in epoch seconds (for power logs, bench_pipeline.py --davis)",
     )
     a = p.parse_args()
     spec = json.loads(a.spec)
+    val = set(split(a.davis_root, "val")) if a.details else set()
     if a.threads:
         import cv2
 
@@ -211,17 +222,23 @@ def main():
     proc = psutil.Process()
     ious, wall, nframes, lags, steps, lat_ms, windows = [], 0.0, 0, [], [], [], []
     cpu_s = 0.0  # process CPU time inside the pipeline loops only, the same span as `wall`
+    val_ious, clips = [], {}
     for s in seqs:
         frames = load_frames(str(jpeg_dir(a.davis_root, s)))
         ref = MaskCache.load(Path(a.run_root) / s / f"{REF}.npz")
         gt = person_gt(load_ids(a.davis_root, s), ref.masks, 0.5).mask
         outs = []
         arr = []
+        keys, retries = 0, []
         c0, t0, e0 = sum(proc.cpu_times()[:2]), time.perf_counter(), time.time()
         for mask, info in pipe.run(paced(frames, spec.get("pace_fps"), arr)):
             if spec.get("pace_fps"):
                 lat_ms.append((time.perf_counter() - arr[len(outs)]) * 1e3)
             outs.append(mask)
+            if a.details:
+                keys += int(info.get("keyframe", False))
+                if info.get("retry"):
+                    retries.append(len(outs) - 1)
             if "ms" in info:
                 steps.append(info["ms"])
             if "lag" in info and info["lag"]:
@@ -233,6 +250,16 @@ def main():
         assert len(outs) == len(frames), (s, len(outs), len(frames))
         clip_ious = [iou(m, g) for m, g in zip(outs, gt) if g.any()]
         ious += clip_ious
+        if a.details:
+            if s in val:
+                val_ious.extend(clip_ious)
+            clips[s] = {
+                "val": s in val,
+                "scored": len(clip_ious),
+                "iou": float(np.mean(clip_ious)) if clip_ious else None,
+            }
+            if spec["mode"] in ("sync", "eff"):
+                clips[s].update(detector_calls=keys, retry_frames=retries)
         print(f"{s}: {np.mean(clip_ious):.3f}", file=sys.stderr, flush=True)
     res = {
         **spec,
@@ -251,6 +278,17 @@ def main():
     }
     if getattr(model, "providers", None):
         res["providers"] = model.providers
+    if getattr(pipe, "refiner_providers", None):
+        res["refiner_providers"] = pipe.refiner_providers
+    if a.details:
+        res["clips"] = clips
+        if val_ious:
+            res["val_frames"] = len(val_ious)
+            res["val_iou"] = float(np.mean(val_ious))
+            res["val_p10"] = float(np.quantile(val_ious, 0.1))
+        if spec["mode"] in ("sync", "eff"):
+            res["detector_calls"] = sum(c["detector_calls"] for c in clips.values())
+            res["retries"] = sum(len(c["retry_frames"]) for c in clips.values())
     if hasattr(pipe, "accel_ms") and pipe.accel_ms:
         res["accel_ms_p50"] = float(np.median(pipe.accel_ms))
         res["wait_ms_mean"] = float(np.mean(pipe.wait_ms)) if pipe.wait_ms else 0.0
