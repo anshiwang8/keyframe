@@ -23,6 +23,7 @@ per second of 30 fps video). Idle power is measured for --idle seconds before th
 """
 
 import argparse
+import atexit
 import json
 import os
 import platform
@@ -260,30 +261,40 @@ class PowerSampler:
         self.kind, _, self.arg = spec.partition(":")
         self.samples: list[tuple[float, float]] = []  # headline channel
         self.channels: dict[str, list[tuple[float, float]]] = {}
-        self._stop = False
         if self.kind == "wmi":
-            threading.Thread(target=self._wmi_loop, daemon=True).start()
+            self._wmi = subprocess.Popen(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    "while($true){$b=Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus;"
+                    "if(!$b.PowerOnline){Write-Output ([string]$b.DischargeRate)};"
+                    "Start-Sleep -Milliseconds 250}",
+                ],
+                stdout=subprocess.PIPE,
+                text=True,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+            atexit.register(self._stop_wmi)
+            self._thread = threading.Thread(target=self._wmi_loop, daemon=True)
+            self._thread.start()
 
     def _wmi_loop(self):
-        cmd = [
-            "powershell",
-            "-NoProfile",
-            "-Command",
-            "while($true){$b=Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus;"
-            "Write-Output ([string]$b.DischargeRate); Start-Sleep -Milliseconds 1000}",
-        ]
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
-        for line in p.stdout:
-            if self._stop:
-                p.kill()
-                break
+        for line in self._wmi.stdout:
             try:
-                self.samples.append((time.time(), float(line.split()[0]) / 1000))
-            except (ValueError, IndexError):
-                pass
+                mw = int(line)
+            except ValueError:
+                continue
+            if 0 < mw < 0xFFFFFFFF:
+                self.samples.append((time.time(), mw / 1000))
+
+    def _stop_wmi(self):
+        self._wmi.kill()
+        self._wmi.wait()
+        self._thread.join(timeout=2)
+        self._wmi.stdout.close()
 
     def stop(self):
-        self._stop = True
         if self.kind == "hwinfo":
             time.sleep(2)  # let HWiNFO flush the last rows
             for name, samples in read_hwinfo(self.arg).items():
@@ -294,6 +305,9 @@ class PowerSampler:
             self.samples = self.channels[head]
             self.head = head
         else:
+            if self.kind == "wmi":
+                self._stop_wmi()
+                atexit.unregister(self._stop_wmi)
             self.channels = {"Battery discharge [W]": self.samples}
             self.head = "Battery discharge [W]"
 
@@ -461,6 +475,11 @@ def run_davis_specs(a, specs):
 
     Per run: energy per frame above idle = (P - P_idle) x time in the clips / frames, and the
     same for every power channel the log has."""
+    if a.power == "wmi":
+        if a.from_runs:
+            raise SystemExit("WMI records live samples. Use energy_table.py on the saved JSON.")
+        if battery()[1] is not False:
+            raise SystemExit("Unplug the laptop before measuring battery discharge.")
     if (
         sys.platform == "win32"
     ):  # keep the laptop out of Modern Standby while unattended (lid must stay open)
@@ -490,6 +509,10 @@ def run_davis_specs(a, specs):
         t0 = time.time()
         time.sleep(a.idle)
         idle = [(t0, time.time())]
+        if power.kind == "wmi" and (
+            not power.samples or max_gap(power.samples, idle) > 2 or battery()[1] is not False
+        ):
+            raise SystemExit("Incomplete WMI idle baseline. Check battery discharge and retry.")
         with open(log, "a") as f:
             f.write(json.dumps({"idle_window": idle[0]}) + "\n")
     results = []
@@ -519,11 +542,15 @@ def run_davis_specs(a, specs):
                 "--spec",
                 json.dumps(spec),
                 "--windows",
+                "--run-root",
+                a.run_root,
                 "--threads",
                 str(a.threads),
                 "--out",
                 str(tmp),
             ]
+            if a.details:
+                cmd.append("--details")
             print(
                 f"round {rnd + 1}/{a.repeats}: {spec.get('label', spec)} (battery {pct}%)",
                 flush=True,
@@ -540,6 +567,7 @@ def run_davis_specs(a, specs):
                 raise SystemExit(f"run failed for {spec}")
             r = json.loads(tmp.read_text().strip().splitlines()[-1])
             r["round"], r["battery_pct_start"], r["plugged"] = rnd + 1, pct, plugged
+            r["battery_pct_end"], r["plugged_end"] = battery()
             with open(log, "a") as f:
                 f.write(json.dumps(r) + "\n")
             results.append(r)
@@ -591,6 +619,9 @@ def write_energy(a, results, power, idle):
     }
     if power:
         meta["idle_w"], meta["idle_window"] = idle_w, idle
+        if power.kind == "wmi":
+            # Preserve the battery trace so the headline numbers can be recomputed.
+            meta["battery_samples"] = power.samples
     Path(a.out).write_text(json.dumps({"meta": meta, "results": results}, indent=2))
     print("wrote", a.out)
 
@@ -614,6 +645,8 @@ def main():
     p.add_argument("--power", help="wmi | hwinfo:<path to csv>")
     p.add_argument("--spec")
     p.add_argument("--specs", help="JSON file with a list of specs for e2e")
+    p.add_argument("--run-root", default="runs/davis", help="reference mask caches for --davis")
+    p.add_argument("--details", action="store_true", help="pass --details to the DAVIS runner")
     p.add_argument("--out", default=None)
     p.add_argument(
         "--davis",
