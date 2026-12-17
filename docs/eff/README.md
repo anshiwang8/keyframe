@@ -160,8 +160,8 @@ column uses battery discharge. The CPU package and NPU columns use HWiNFO sensor
 
 In this historical session Keyframe used **24% less energy above idle** than
 raw YOLO11m every frame and 32% less than YOLO11m every frame with snapping.
-Including idle draw, the differences were about 6% and 13%. Compare configurations
-within a session because the idle power and the workload both changed between runs.
+Compare configurations within a session because the sensor, rest-state draw and
+workload all changed between runs.
 
 The NPU itself is a small part of the bill (22-38 mJ per frame); most of the saving is CPU and
 SoC time not spent around each NPU call. That is why E2 (getting the two float blocks onto the
