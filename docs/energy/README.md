@@ -10,8 +10,6 @@ loading between clips don't count. Net mJ/frame = (mean power - idle power) x ti
 screen included. The live rows are paced at 30 fps (about 80 s of camera time); the recorded
 rows run flat out.
 
-Idle baseline: package 15.3 W, whole system 23.3 W.
-
 | Config (on battery) | runs | ms/frame | IoU | system mJ/frame (net) | package mJ/frame (net) | system W | package W | NPU W | CPU cores |
 |---|---|---|---|---|---|---|---|---|---|
 | Small (YOLO11n-seg) every frame, CPU, live 30 fps | 3 | 63.6 | 0.756 | 1009 ± 70 | 760 ± 103 | 39.2 | 27.3 | 0.00 | 8.2 |
@@ -47,8 +45,8 @@ Caveats:
   (45 ms/frame). That config has 2 runs.
 - Power drifts down as the battery drains (the small model: 29.3, 27.4, 25.1 W package over the
   3 rounds). Rotating the order spreads that drift across configs; the ± is the spread.
-- Idle is high (23 W for the whole laptop) because the screen is on, HWiNFO polls every 100 ms,
-  and background apps run. Net numbers subtract it; gross numbers are in `docs/energy/energy.json`.
+- The rest-state draw includes the screen, HWiNFO polling every 100 ms and background apps.
+  Net numbers subtract it.
 - There's no separate iGPU power sensor on this chip; the iGPU is part of the SoC and package.
 - The first attempt was ruined by the laptop going into Modern Standby. The runner now keeps the
   laptop awake (the lid still has to stay open) and records the largest gap between HWiNFO
