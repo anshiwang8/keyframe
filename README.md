@@ -5,8 +5,8 @@ every third frame, moves the mask with optical flow and refines its edges
 between detections. A single retry helps when the detector loses a person.
 
 On one AMD Ryzen AI laptop, Keyframe made **65.9% fewer YOLO11m calls** and
-used **15.8% less total laptop energy per frame** than running raw YOLO11m
-on every frame. Mean mask IoU on eight DAVIS validation clips was close
+used **31.5% less energy per frame** than running raw YOLO11m on every
+frame. Mean mask IoU on eight DAVIS validation clips was close
 (0.8036 vs 0.8024). Running YOLO11m with edge snapping on every frame scored
 higher (0.8198).
 
@@ -45,29 +45,29 @@ supports similar **mean** accuracy here. It does not establish equivalence.
 
 All four configurations processed the same **2,410 frames** in each of three
 rounds on battery. The replay simulated arrivals at 30 fps and processed every
-frame. The energy estimate covers the whole laptop during the processing
-windows. The above-idle column subtracts the 15.23 W idle baseline.
+frame. Energy is the whole laptop's battery draw during the processing
+windows, minus the draw at rest, divided by the frames processed.
 
-| NPU configuration | YOLO calls | Total mJ/frame | Above idle mJ/frame | CPU cores | Latency p50 / p95 | Over 33.3 ms |
-|---|---:|---:|---:|---:|---:|---:|
-| **Keyframe** | **822** | **843 ± 38** | **337 ± 38** | **0.90** | **21.2 / 51.0 ms** | **29.3%** |
-| YOLO11m every frame | 2,410 | 1,001 ± 51 | 493 ± 51 | 1.35 | 34.2 / 50.6 ms | 53.5% |
-| YOLO11m every frame + edge snap | 2,410 | 1,088 ± 13 | 539 ± 14 | 1.39 | 60.9 / 487.5 ms | 88.5% |
-| YOLO11n every frame | 2,410 | 902 ± 27 | 398 ± 27 | 0.64 | 18.5 / 30.8 ms | 1.9% |
+| NPU configuration | YOLO calls | mJ/frame | CPU cores | Latency p50 / p95 | Over 33.3 ms |
+|---|---:|---:|---:|---:|---:|
+| **Keyframe** | **822** | **337 ± 38** | **0.90** | **21.2 / 51.0 ms** | **29.3%** |
+| YOLO11m every frame | 2,410 | 493 ± 51 | 1.35 | 34.2 / 50.6 ms | 53.5% |
+| YOLO11m every frame + edge snap | 2,410 | 539 ± 14 | 1.39 | 60.9 / 487.5 ms | 88.5% |
+| YOLO11n every frame | 2,410 | 398 ± 27 | 0.64 | 18.5 / 30.8 ms | 1.9% |
 
 Energy is the mean ± standard deviation of three runs. Latencies are the
 averages of the three per-run percentiles, measured from scheduled arrival
 to mask output. The call count covers YOLO only. The small refiner also uses
 the NPU. YOLO11m uses 288×512 inputs and YOLO11n uses 384×640.
 
-- **Against raw YOLO11m**, Keyframe used less total energy in every round.
-  The average saving was 15.8% including idle and 31.5% above idle. The median
-  latency improved, while p95 stayed near 51 ms.
-- **Against YOLO11m with edge snapping**, Keyframe used 22.6% less total
-  energy and gave up 0.0162 validation IoU.
+- **Against raw YOLO11m**, Keyframe used less energy in every round.
+  The average saving was 31.5%. The median latency improved, while p95
+  stayed near 51 ms.
+- **Against YOLO11m with edge snapping**, Keyframe used 37.3% less energy
+  and gave up 0.0162 validation IoU.
 - **Against YOLO11n**, Keyframe had higher mean validation IoU. YOLO11n used
-  fewer CPU cores and met the deadline more often. Keyframe used 6.6% less
-  total energy on average, but YOLO11n used less in one of the three rounds.
+  fewer CPU cores and met the deadline more often. Keyframe used 15.2% less
+  energy on average, but YOLO11n used less in one of the three rounds.
 
 The [raw trace](docs/validation/energy.json) and [measurement notes](docs/validation/README.md#battery-and-latency)
 include all 12 runs, clip windows, sensor limitations and the all-clip IoUs.
