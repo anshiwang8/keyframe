@@ -54,12 +54,12 @@ clip started with fresh mask state. JPEG decoding, loading the reference masks
 and scoring happened outside the timed windows. There were 12 seconds of rest
 after each pass and a shared 120-second idle period before the first pass.
 
-| Configuration | Total mJ/frame by round | Above idle mJ/frame by round | Mean step time | Latency p50 / p95 | Over 33.3 ms |
-|---|---|---|---:|---:|---:|
-| Keyframe | 841 / 890 / 797 | 336 / 384 / 292 | 20.2 ms | 21.2 / 51.0 ms | 29.3% |
-| Raw YOLO11m | 1,017 / 1,054 / 933 | 509 / 546 / 424 | 31.1 ms | 34.2 / 50.6 ms | 53.5% |
-| YOLO11m + snap | 1,090 / 1,104 / 1,071 | 539 / 555 / 521 | 35.5 ms | 60.9 / 487.5 ms | 88.5% |
-| YOLO11n | 941 / 881 / 885 | 436 / 377 / 381 | 20.2 ms | 18.5 / 30.8 ms | 1.9% |
+| Configuration | mJ/frame by round | Mean step time | Latency p50 / p95 | Over 33.3 ms |
+|---|---|---:|---:|---:|
+| Keyframe | 336 / 384 / 292 | 20.2 ms | 21.2 / 51.0 ms | 29.3% |
+| Raw YOLO11m | 509 / 546 / 424 | 31.1 ms | 34.2 / 50.6 ms | 53.5% |
+| YOLO11m + snap | 539 / 555 / 521 | 35.5 ms | 60.9 / 487.5 ms | 88.5% |
+| YOLO11n | 436 / 377 / 381 | 20.2 ms | 18.5 / 30.8 ms | 1.9% |
 
 The [runner](../../scripts/run_npu_async.py) schedules frame `i` at `i / 30`
 seconds after clip start. The first frame is available immediately. **Step time**
@@ -74,19 +74,20 @@ excludes camera acquisition and display.
 The [benchmark](../../scripts/bench_pipeline.py) polls Windows WMI
 `BatteryStatus.DischargeRate`. Let `P` be the mean of readings inside the
 36 processing windows, `T` their combined duration in seconds and `F` the
-2,410 processed frames. Idle power was 15.2287 W.
+2,410 processed frames, and `P_idle` the mean reading over the 120-second
+rest before the first pass.
 
-- Total laptop energy per frame in mJ is `1000 × P × T / F`.
-- Energy above idle per frame in mJ is `1000 × (P − 15.2287) × T / F`.
+- Energy per frame in mJ is `1000 × (P − P_idle) × T / F`, the laptop's draw
+  above rest during processing.
 - Reported savings use the ratio of the unrounded run means. The ± values in
   the [overview](../../README.md#battery-and-latency-on-all-36-clips) are
   population standard deviations across three passes.
 
-Keyframe used **17.3%, 15.6% and 14.5%** less total energy than raw YOLO11m
-in the respective rounds. The mean reduction was **15.8% total** or **31.5%
-above idle**. Compared with snapped YOLO11m it was **22.6% total** or **37.3%
-above idle**. YOLO11n was more responsive and used slightly less total energy
-than Keyframe in round two. Its average across rounds was higher.
+Keyframe used **34.0%, 29.5% and 31.1%** less energy than raw YOLO11m
+in the respective rounds. The mean reduction was **31.5%**. Compared with
+snapped YOLO11m it was **37.3%**. YOLO11n was more responsive and used 2.1%
+less energy than Keyframe in round two. Its average across rounds was 15.2%
+higher.
 
 ### Measurement limits and sensitivity
 
@@ -95,17 +96,15 @@ than Keyframe in round two. Its average across rounds was higher.
 - The 5,286 sensor reads contain just 200 changes in reported discharge rate.
   Readings can reflect earlier activity. Individual frames cannot be assigned
   a measured energy cost. Shifting every clip's **power sampling window** forward
-  by 0 through 12 seconds in one-second increments put the estimated total saving
-  vs raw YOLO11m between 15.2% and 16.1%. This checks sensitivity to lag without
+  by 0 through 12 seconds in one-second increments put the estimated saving
+  vs raw YOLO11m between 30.0% and 31.7%. This checks sensitivity to lag without
   claiming to calibrate the sensor.
 - As another check, including the gaps from the first clip's start to the final
-  clip's end in both the power average and elapsed time gave 1,008 vs 1,195
+  clip's end in both the power average and elapsed time gave 404 vs 588
   mJ/frame for Keyframe and raw YOLO11m. That includes reference loading and
   scoring between clips. The headline estimate uses the clip windows only.
-- The whole trace integrates to about 10.9 Wh. The laptop's remaining-capacity
-  readings just outside the session fell from 32,896 to 21,093 mWh, about
-  11.8 Wh. Both readings come from laptop telemetry. Absolute energy estimates
-  have uncertainty, and neither constitutes external meter validation.
+- The discharge readings come from laptop telemetry, not an external meter.
+  Absolute energy estimates have uncertainty.
 - This is one battery session with a single shared idle baseline and a rotated,
   partially balanced order. Estimates include the display and other system
   activity. They cannot establish a battery-life gain on other devices or
