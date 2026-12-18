@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 import pytest
 
@@ -22,6 +23,20 @@ def test_guided_filter_keeps_flat_mask():
     g = np.random.default_rng(1).random((40, 40)).astype(np.float32)
     p = np.ones((40, 40), np.float32)
     assert np.allclose(guided_filter(g, p, 4, 1e-3), 1, atol=1e-4)
+
+
+def test_fast_guided_filter_tracks_the_exact_one():
+    rng = np.random.default_rng(3)
+    g = cv2.GaussianBlur(rng.random((120, 160)).astype(np.float32), (0, 0), 3)
+    g[:, 80:] += 0.5
+    g /= g.max()
+    p = np.zeros_like(g)
+    p[30:90, 40:84] = 1
+    exact = guided_filter(g, p, 8, 1e-3)
+    fast = guided_filter(g, p, 8, 1e-3, s=2)
+    assert fast.shape == exact.shape and fast.dtype == np.float32
+    assert np.mean((fast > 0.5) != (exact > 0.5)) < 0.01
+    assert np.allclose(guided_filter(g, np.ones_like(g), 8, 1e-3, s=2), 1, atol=1e-4)
 
 
 def test_guided_filter_snaps_to_edge():

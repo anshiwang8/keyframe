@@ -114,3 +114,56 @@ def test_rendered_person_clips_match_live_int8_results():
             assert clip[name]["detector_calls"] == result["detector_calls"]
             assert clip[name]["retry_frames"] == result["retry_frames"]
             assert clip[name]["mean_iou"] == pytest.approx(result["iou"], abs=1e-7)
+
+
+def test_live_scheduler_split_and_baselines_match_published_validation():
+    live = DOCS / "sched/live"
+    plan = json.loads((live / "plan.json").read_text())
+    prior = json.loads((STUDY / "energy.json").read_text())["results"]
+    reference = {r["label"]: r["clips"] for r in prior if r["round"] == 1}
+    for split, is_val in [("train", False), ("val", True)]:
+        assert plan[split] == sorted(
+            s for s, clip in reference["Keyframe"].items() if clip["val"] == is_val
+        )
+    fit = plan["fits"][0]
+    triggers = {f"Learned train28 1/{n}": fit[f"target_1_{n}"]["tau"] for n in (3, 6)}
+    assert triggers.keys() <= {s["label"] for s in plan["specs"]}
+    for i in (1, 2, 3):
+        rows = (live / f"round{i}.jsonl").read_text().splitlines()
+        specs = plan["specs"] if i % 2 else plan["specs"][::-1]
+        for row, spec in zip(rows, specs, strict=True):
+            run = json.loads(row)
+            assert all(run[k] == v for k, v in spec.items())
+            assert sorted(run["clips"]) == plan["val"]
+            label = run["label"]
+            if label in reference:
+                assert run["clips"] == {s: reference[label][s] for s in plan["val"]}
+            if label in triggers:
+                assert run["trigger_model"] == fit["model"]
+                assert run["tau"] == triggers[label]
+
+
+def test_uniform_npu_controls_match_learned_call_budgets():
+    live = DOCS / "sched/live"
+    measured = {
+        r["label"]: r for r in map(json.loads, (live / "round1.jsonl").read_text().splitlines())
+    }
+    controls = list(map(json.loads, (live / "uniform_exact.jsonl").read_text().splitlines()))
+    assert [r["detector_calls"] for r in controls] == [93, 188]
+    for run in controls:
+        target = measured[run["target_label"]]
+        assert run["providers"][0] == run["refiner_providers"][0] == "VitisAIExecutionProvider"
+        assert run["clips"].keys() == target["clips"].keys()
+        assert run["detector_calls"] == target["detector_calls"]
+        calls = frames = score = 0
+        for name, clip in run["clips"].items():
+            n = clip["scored"]
+            assert n == target["clips"][name]["scored"]
+            regular = [round(i * run["gap"]) for i in range(n) if round(i * run["gap"]) < n]
+            assert sorted(regular + clip["retry_frames"]) == clip["keys"]
+            calls += len(clip["keys"])
+            frames += n
+            score += clip["iou"] * n
+        assert calls == run["detector_calls"]
+        assert frames == 476
+        assert score / frames == pytest.approx(run["val_iou"])
