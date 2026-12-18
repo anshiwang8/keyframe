@@ -1,0 +1,322 @@
+{
+ "compact": {
+  "exact": true,
+  "calls": 117,
+  "call_rate": 0.24579831932773108,
+  "iou": 0.7941494499035439,
+  "clips": [
+   {
+    "seq": "bike-packing",
+    "calls": 13,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 47.56688951171152,
+    "scored": 69,
+    "frames": 69
+   },
+   {
+    "seq": "horsejump-high",
+    "calls": 16,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 34.70906445935167,
+    "scored": 50,
+    "frames": 50
+   },
+   {
+    "seq": "lab-coat",
+    "calls": 9,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 44.49722473646004,
+    "scored": 47,
+    "frames": 47
+   },
+   {
+    "seq": "loading",
+    "calls": 9,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 43.644021615534285,
+    "scored": 50,
+    "frames": 50
+   },
+   {
+    "seq": "motocross-jump",
+    "calls": 14,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 26.831168653187305,
+    "scored": 40,
+    "frames": 40
+   },
+   {
+    "seq": "paragliding-launch",
+    "calls": 14,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 67.675736565293,
+    "scored": 80,
+    "frames": 80
+   },
+   {
+    "seq": "parkour",
+    "calls": 27,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 82.72729719348558,
+    "scored": 100,
+    "frames": 100
+   },
+   {
+    "seq": "shooting",
+    "calls": 15,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 30.36373541906344,
+    "scored": 40,
+    "frames": 40
+   }
+  ]
+ },
+ "defer": {
+  "exact": true,
+  "calls": 117,
+  "call_rate": 0.24579831932773108,
+  "iou": 0.7727118328495807,
+  "clips": [
+   {
+    "seq": "bike-packing",
+    "calls": 13,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 46.70089788833181,
+    "scored": 69,
+    "frames": 69
+   },
+   {
+    "seq": "horsejump-high",
+    "calls": 16,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 33.73497351581684,
+    "scored": 50,
+    "frames": 50
+   },
+   {
+    "seq": "lab-coat",
+    "calls": 9,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 44.370354901878535,
+    "scored": 47,
+    "frames": 47
+   },
+   {
+    "seq": "loading",
+    "calls": 9,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 42.68181745927809,
+    "scored": 50,
+    "frames": 50
+   },
+   {
+    "seq": "motocross-jump",
+    "calls": 14,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 25.036140483638864,
+    "scored": 40,
+    "frames": 40
+   },
+   {
+    "seq": "paragliding-launch",
+    "calls": 14,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 66.52799626778364,
+    "scored": 80,
+    "frames": 80
+   },
+   {
+    "seq": "parkour",
+    "calls": 27,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 78.61993377634556,
+    "scored": 100,
+    "frames": 100
+   },
+   {
+    "seq": "shooting",
+    "calls": 15,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 30.138718143327004,
+    "scored": 40,
+    "frames": 40
+   }
+  ]
+ },
+ "lean": {
+  "exact": true,
+  "calls": 123,
+  "call_rate": 0.25840336134453784,
+  "iou": 0.7940411101903297,
+  "clips": [
+   {
+    "seq": "bike-packing",
+    "calls": 13,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 47.56688951171152,
+    "scored": 69,
+    "frames": 69
+   },
+   {
+    "seq": "horsejump-high",
+    "calls": 16,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 34.89887876388981,
+    "scored": 50,
+    "frames": 50
+   },
+   {
+    "seq": "lab-coat",
+    "calls": 10,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 44.43109222072993,
+    "scored": 47,
+    "frames": 47
+   },
+   {
+    "seq": "loading",
+    "calls": 9,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 43.644021615534285,
+    "scored": 50,
+    "frames": 50
+   },
+   {
+    "seq": "motocross-jump",
+    "calls": 14,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 26.831168653187305,
+    "scored": 40,
+    "frames": 40
+   },
+   {
+    "seq": "paragliding-launch",
+    "calls": 17,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 66.08616414786965,
+    "scored": 80,
+    "frames": 80
+   },
+   {
+    "seq": "parkour",
+    "calls": 29,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 84.141618118611,
+    "scored": 100,
+    "frames": 100
+   },
+   {
+    "seq": "shooting",
+    "calls": 15,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 30.36373541906344,
+    "scored": 40,
+    "frames": 40
+   }
+  ]
+ },
+ "lean_late": {
+  "exact": true,
+  "calls": 123,
+  "call_rate": 0.25840336134453784,
+  "iou": 0.7725872322735238,
+  "clips": [
+   {
+    "seq": "bike-packing",
+    "calls": 13,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 46.70089788833181,
+    "scored": 69,
+    "frames": 69
+   },
+   {
+    "seq": "horsejump-high",
+    "calls": 16,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 34.004282882298895,
+    "scored": 50,
+    "frames": 50
+   },
+   {
+    "seq": "lab-coat",
+    "calls": 10,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 44.31438974529488,
+    "scored": 47,
+    "frames": 47
+   },
+   {
+    "seq": "loading",
+    "calls": 9,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 42.68181745927809,
+    "scored": 50,
+    "frames": 50
+   },
+   {
+    "seq": "motocross-jump",
+    "calls": 14,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 25.036140483638864,
+    "scored": 40,
+    "frames": 40
+   },
+   {
+    "seq": "paragliding-launch",
+    "calls": 17,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 64.85990812839813,
+    "scored": 80,
+    "frames": 80
+   },
+   {
+    "seq": "parkour",
+    "calls": 29,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 80.01536783162966,
+    "scored": 100,
+    "frames": 100
+   },
+   {
+    "seq": "shooting",
+    "calls": 15,
+    "same_keys": true,
+    "max_abs_diff": 0.0,
+    "iou_sum": 30.138718143327004,
+    "scored": 40,
+    "frames": 40
+   }
+  ]
+ }
+}

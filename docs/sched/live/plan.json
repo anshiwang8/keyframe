@@ -1,0 +1,169 @@
+{
+  "train": [
+    "boxing-fisheye",
+    "breakdance-flare",
+    "cat-girl",
+    "color-run",
+    "crossing",
+    "disc-jockey",
+    "hike",
+    "hockey",
+    "horsejump-low",
+    "kid-football",
+    "kite-walk",
+    "lindy-hop",
+    "longboard",
+    "lucia",
+    "motocross-bumps",
+    "motorbike",
+    "paragliding",
+    "rollerblade",
+    "schoolgirls",
+    "scooter-gray",
+    "snowboard",
+    "stroller",
+    "stunt",
+    "swing",
+    "tennis",
+    "tuk-tuk",
+    "upside-down",
+    "walking"
+  ],
+  "val": [
+    "bike-packing",
+    "horsejump-high",
+    "lab-coat",
+    "loading",
+    "motocross-jump",
+    "paragliding-launch",
+    "parkour",
+    "shooting"
+  ],
+  "fits": [
+    {
+      "model": "runs/sched/live_93ce17f/adv03_train28.npz",
+      "sha256": "948c01091e4ae362502b9fa86c6c805a427341476fbe2ac3d023b09c8bf4da20",
+      "frames": 1934,
+      "target_1_6": {
+        "tau": 0.09863856003516201,
+        "calls": 324
+      },
+      "target_1_3": {
+        "tau": -0.02574135527926293,
+        "calls": 644
+      }
+    },
+    {
+      "model": "models/sched_adv03_agree.npz",
+      "sha256": "ea12f7acad6e074c44f9dfe573a52ad87840c4dc0d084dfc15582e4b338b3f6b",
+      "frames": 1934,
+      "target_1_6": {
+        "tau": 0.10077275904403642,
+        "calls": 323
+      }
+    }
+  ],
+  "specs": [
+    {
+      "label": "YOLO11n every frame",
+      "mode": "sync",
+      "n": 1,
+      "pace_fps": 30,
+      "heavy": "weights/yolo11n-seg_384x640_int8_npu.onnx",
+      "device": "npu"
+    },
+    {
+      "label": "Learned train28 1/6",
+      "mode": "eff",
+      "n": 16,
+      "pace_fps": 30,
+      "retry_empty": true,
+      "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx",
+      "device": "npu",
+      "snap": 0.001,
+      "snap_r": 8,
+      "snap_key": true,
+      "refiner": "models/refiner_lite_m288snap.onnx",
+      "refiner_onnx": "models/refiner_lite_m288snap_int8.onnx",
+      "refiner_device": "npu",
+      "trigger": "learned",
+      "trigger_model": "runs/sched/live_93ce17f/adv03_train28.npz",
+      "tau": 0.09863856003516201
+    },
+    {
+      "label": "YOLO11m every frame",
+      "mode": "sync",
+      "n": 1,
+      "pace_fps": 30,
+      "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx",
+      "device": "npu"
+    },
+    {
+      "label": "Keyframe N=6",
+      "mode": "eff",
+      "n": 6,
+      "pace_fps": 30,
+      "retry_empty": true,
+      "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx",
+      "device": "npu",
+      "snap": 0.001,
+      "snap_r": 8,
+      "snap_key": true,
+      "refiner": "models/refiner_lite_m288snap.onnx",
+      "refiner_onnx": "models/refiner_lite_m288snap_int8.onnx",
+      "refiner_device": "npu"
+    },
+    {
+      "label": "Keyframe",
+      "mode": "eff",
+      "n": 3,
+      "pace_fps": 30,
+      "retry_empty": true,
+      "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx",
+      "device": "npu",
+      "snap": 0.001,
+      "snap_r": 8,
+      "snap_key": true,
+      "refiner": "models/refiner_lite_m288snap.onnx",
+      "refiner_onnx": "models/refiner_lite_m288snap_int8.onnx",
+      "refiner_device": "npu"
+    },
+    {
+      "label": "Learned train28 1/3",
+      "mode": "eff",
+      "n": 16,
+      "pace_fps": 30,
+      "retry_empty": true,
+      "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx",
+      "device": "npu",
+      "snap": 0.001,
+      "snap_r": 8,
+      "snap_key": true,
+      "refiner": "models/refiner_lite_m288snap.onnx",
+      "refiner_onnx": "models/refiner_lite_m288snap_int8.onnx",
+      "refiner_device": "npu",
+      "trigger": "learned",
+      "trigger_model": "runs/sched/live_93ce17f/adv03_train28.npz",
+      "tau": -0.02574135527926293
+    },
+    {
+      "label": "Learned all36 1/6",
+      "mode": "eff",
+      "n": 16,
+      "pace_fps": 30,
+      "retry_empty": true,
+      "heavy": "weights/yolo11m-seg_288x512_int8_npu.onnx",
+      "device": "npu",
+      "snap": 0.001,
+      "snap_r": 8,
+      "snap_key": true,
+      "refiner": "models/refiner_lite_m288snap.onnx",
+      "refiner_onnx": "models/refiner_lite_m288snap_int8.onnx",
+      "refiner_device": "npu",
+      "trigger": "learned",
+      "trigger_model": "models/sched_adv03_agree.npz",
+      "tau": 0.10077275904403642
+    }
+  ],
+  "sklearn": "1.9.1"
+}

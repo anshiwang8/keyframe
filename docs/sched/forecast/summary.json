@@ -1,0 +1,170 @@
+{
+ "threshold_quantile": 0.9,
+ "folds": 4,
+ "skipped": [],
+ "train": {
+  "eligible": 1822,
+  "positives": 370,
+  "methods": {
+   "region_p90": {
+    "ap": 0.3474,
+    "precision": 0.4219,
+    "recall": 0.2189,
+    "alarm_fraction": 0.1054
+   },
+   "region_p90_change": {
+    "ap": 0.364,
+    "precision": 0.4764,
+    "recall": 0.2459,
+    "alarm_fraction": 0.1048
+   },
+   "logistic": {
+    "ap": 0.4174,
+    "precision": 0.4821,
+    "recall": 0.2919,
+    "alarm_fraction": 0.1229
+   },
+   "hgb": {
+    "ap": 0.4195,
+    "precision": 0.5031,
+    "recall": 0.2189,
+    "alarm_fraction": 0.0884
+   }
+  }
+ },
+ "val": {
+  "eligible": 444,
+  "positives": 54,
+  "methods": {
+   "region_p90": {
+    "ap": 0.2926,
+    "precision": 0.3103,
+    "recall": 0.1667,
+    "alarm_fraction": 0.0653
+   },
+   "region_p90_change": {
+    "ap": 0.1883,
+    "precision": 0.25,
+    "recall": 0.1296,
+    "alarm_fraction": 0.0631
+   },
+   "logistic": {
+    "ap": 0.2156,
+    "precision": 0.2,
+    "recall": 0.0556,
+    "alarm_fraction": 0.0338
+   },
+   "hgb": {
+    "ap": 0.2247,
+    "precision": 0.375,
+    "recall": 0.1111,
+    "alarm_fraction": 0.036
+   }
+  },
+  "ap_minus_region_p90_ci95": {
+   "region_p90_change": [
+    -0.2219,
+    0.0456
+   ],
+   "logistic": [
+    -0.1708,
+    0.0118
+   ],
+   "hgb": [
+    -0.1631,
+    0.0857
+   ]
+  }
+ },
+ "decision": {
+  "opportunities": 146,
+  "move_earlier": {
+   "always": {
+    "selected": 146,
+    "helped": 55,
+    "gain": -0.00796,
+    "p_random": null
+   },
+   "hindsight": {
+    "selected": 55,
+    "helped": 55,
+    "gain": 0.00918,
+    "p_random": 0.0
+   },
+   "gt_speedup": {
+    "selected": 18,
+    "helped": 6,
+    "gain": -0.00037,
+    "p_random": 0.384
+   },
+   "region_p90": {
+    "selected": 12,
+    "helped": 5,
+    "gain": -0.00039,
+    "p_random": 0.4731
+   },
+   "region_p90_change": {
+    "selected": 13,
+    "helped": 3,
+    "gain": -0.00448,
+    "p_random": 0.9765
+   },
+   "logistic": {
+    "selected": 6,
+    "helped": 5,
+    "gain": 0.00056,
+    "p_random": 0.1291
+   },
+   "hgb": {
+    "selected": 5,
+    "helped": 3,
+    "gain": 0.00019,
+    "p_random": 0.2417
+   }
+  },
+  "extra_call_now": {
+   "always": {
+    "selected": 146,
+    "helped": 104,
+    "gain": 0.01348,
+    "p_random": null
+   },
+   "hindsight": {
+    "selected": 104,
+    "helped": 104,
+    "gain": 0.02201,
+    "p_random": 0.0
+   },
+   "gt_speedup": {
+    "selected": 18,
+    "helped": 15,
+    "gain": 0.00207,
+    "p_random": 0.3422
+   },
+   "region_p90": {
+    "selected": 12,
+    "helped": 10,
+    "gain": 0.00498,
+    "p_random": 0.0131
+   },
+   "region_p90_change": {
+    "selected": 13,
+    "helped": 10,
+    "gain": 0.00504,
+    "p_random": 0.0149
+   },
+   "logistic": {
+    "selected": 6,
+    "helped": 5,
+    "gain": 0.00081,
+    "p_random": 0.3042
+   },
+   "hgb": {
+    "selected": 5,
+    "helped": 4,
+    "gain": 0.00013,
+    "p_random": 0.6996
+   }
+  }
+ }
+}

@@ -58,10 +58,29 @@ def paced(frames, fps, arrivals=None):
         yield f
 
 
+class Padded:
+    """Slow-NPU emulation: every detector call returns no sooner than `ms` after it started
+    (the rest of the call is a sleep, so only latency is emulated, not CPU or power)."""
+
+    def __init__(self, heavy, ms):
+        self.heavy, self.ms = heavy, float(ms)
+
+    def __getattr__(self, name):
+        return getattr(self.heavy, name)
+
+    def __call__(self, frame):
+        t0 = time.perf_counter()
+        out = self.heavy(frame)
+        left = self.ms / 1e3 - (time.perf_counter() - t0)
+        if left > 0:
+            time.sleep(left)
+        return out
+
+
 def build(spec, threads):
     mode = spec["mode"]
-    if spec.get("retry_empty") and mode != "eff":
-        raise ValueError("retry_empty requires mode 'eff'")
+    if spec.get("retry_empty") and mode not in ("eff", "refresh"):
+        raise ValueError("retry_empty requires mode 'eff' or 'refresh'")
     if mode == "tiny":
         import torch
 
@@ -102,6 +121,8 @@ def build(spec, threads):
     heavy = OrtSegmenter(
         spec["heavy"], spec.get("device", "cpu"), threads=spec.get("ort_threads", threads)
     )
+    if spec.get("pad_detector_ms"):
+        heavy = Padded(heavy, spec["pad_detector_ms"])
     preset, _, scale = spec.get("flow", "ultrafast@1+roi").removesuffix("+roi").partition("@")
     roi = spec.get("flow", "ultrafast@1+roi").endswith("+roi")
     if mode == "sync":
@@ -119,11 +140,13 @@ def build(spec, threads):
                 pass
 
         return Sync(), heavy
-    if (
-        mode == "eff"
-    ):  # Stage 7: keyframes + chained warp with the efficiency levers (keyframe_lab/eff.py)
+    if mode in ("eff", "refresh"):
         from keyframe_lab.eff import EffChained, EffPipeline
 
+        if mode == "refresh" and spec.get("trigger") is not None:
+            raise ValueError("refresh uses its own pre-warp policy, not a post-warp trigger")
+        if spec.get("trigger") not in (None, "learned"):
+            raise ValueError('the live pipeline supports only trigger "learned" (docs/sched)')
         cfg = EffChained(
             spec.get("n", 2),
             preset,
@@ -132,8 +155,13 @@ def build(spec, threads):
             snap=spec.get("snap"),
             snap_r=spec.get("snap_r", 8),
             snap_key=spec.get("snap_key", False),
+            snap_scale=spec.get("snap_scale", 1),
             gate=spec.get("gate"),
             retry_empty=spec.get("retry_empty", False),
+            trigger=spec.get("trigger"),
+            tau=spec.get("tau", 0.0),
+            min_gap=spec.get("min_gap", 1),
+            trigger_model=spec.get("trigger_model"),
         )
         ref = None
         if spec.get("refiner"):
@@ -144,6 +172,25 @@ def build(spec, threads):
                 from keyframe_lab.ort_seg import make_session
 
                 ref._ort = make_session(spec["refiner_onnx"], spec["refiner_device"])
+        if mode == "refresh":
+            from keyframe_lab.refresh import RefreshPipeline
+            from keyframe_lab.thumbnail import ThumbnailPolicy
+
+            policy = ThumbnailPolicy(
+                cfg.trigger_model, cfg.tau, spec.get("variant", "guarded"), spec.get("risk_model")
+            )
+            p = RefreshPipeline(
+                heavy,
+                cfg,
+                ref,
+                policy,
+                deferred=spec.get("deferred", False),
+                rescue=spec.get("rescue", False),
+                urgent=spec.get("urgent"),
+                adopt_ms=spec.get("adopt_ms"),
+                defer_above_ms=spec.get("defer_above_ms"),
+            )
+            return p, heavy
         p = EffPipeline(heavy, cfg, ref)
 
         class Eff:
@@ -192,8 +239,15 @@ def main():
         action="store_true",
         help="also log each clip's [start, end] in epoch seconds (for power logs, bench_pipeline.py --davis)",
     )
+    p.add_argument(
+        "--trace",
+        action="store_true",
+        help="include per-frame latency, IoU and scheduler diagnostics (paced --details)",
+    )
     a = p.parse_args()
     spec = json.loads(a.spec)
+    if a.trace and not (a.details and spec.get("pace_fps")):
+        p.error("--trace requires --details and a paced spec")
     val = set(split(a.davis_root, "val")) if a.details else set()
     if a.threads:
         import cv2
@@ -228,6 +282,7 @@ def main():
         ref = MaskCache.load(Path(a.run_root) / s / f"{REF}.npz")
         gt = person_gt(load_ids(a.davis_root, s), ref.masks, 0.5).mask
         outs = []
+        infos = []
         arr = []
         keys, retries = 0, []
         c0, t0, e0 = sum(proc.cpu_times()[:2]), time.perf_counter(), time.time()
@@ -235,6 +290,8 @@ def main():
             if spec.get("pace_fps"):
                 lat_ms.append((time.perf_counter() - arr[len(outs)]) * 1e3)
             outs.append(mask)
+            if a.trace:
+                infos.append(info)
             if a.details:
                 keys += int(info.get("keyframe", False))
                 if info.get("retry"):
@@ -258,8 +315,20 @@ def main():
                 "scored": len(clip_ious),
                 "iou": float(np.mean(clip_ious)) if clip_ious else None,
             }
-            if spec["mode"] in ("sync", "eff"):
+            if spec["mode"] in ("sync", "eff", "refresh"):
                 clips[s].update(detector_calls=keys, retry_frames=retries)
+            if a.trace:
+                it = iter(clip_ious)
+                clips[s]["trace"] = {
+                    "iou": [float(next(it)) if g.any() else None for g in gt],
+                    "latency_ms": [round(v, 4) for v in lat_ms[-len(outs) :]],
+                    "keyframes": [t for t, i in enumerate(infos) if i.get("keyframe")],
+                    "deferred": [t for t, i in enumerate(infos) if i.get("deferred")],
+                    "scheduler_ms": [round(i.get("scheduler_ms", 0), 5) for i in infos],
+                    "wait_ms": [round(i.get("wait_ms", 0), 4) for i in infos],
+                    "detect_ms": [round(i.get("detect_ms", 0), 4) for i in infos],
+                    "lag": [int(i.get("lag", 0)) for i in infos],
+                }
         print(f"{s}: {np.mean(clip_ious):.3f}", file=sys.stderr, flush=True)
     res = {
         **spec,
@@ -286,7 +355,7 @@ def main():
             res["val_frames"] = len(val_ious)
             res["val_iou"] = float(np.mean(val_ious))
             res["val_p10"] = float(np.quantile(val_ious, 0.1))
-        if spec["mode"] in ("sync", "eff"):
+        if spec["mode"] in ("sync", "eff", "refresh"):
             res["detector_calls"] = sum(c["detector_calls"] for c in clips.values())
             res["retries"] = sum(len(c["retry_frames"]) for c in clips.values())
     if hasattr(pipe, "accel_ms") and pipe.accel_ms:
