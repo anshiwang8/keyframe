@@ -18,7 +18,7 @@ speed is not a positive example.
 > did not choose useful detector calls. What helped was **current motion**:
 > 12 extra calls triggered by region flow speed added .0050 IoU offline,
 > about 2.4× the value per call of a denser fixed cadence. That lead comes
-> mostly from one clip and has not been tested live.
+> almost entirely from one clip (93% of the gain) and has not been tested live.
 
 ## What counts as a speedup?
 
@@ -153,8 +153,10 @@ the region-speed alarms gained .198 summed IoU per call, against .044 for a
 random opportunity and .084 for moving from N=3 to N=2 (77 more calls). Treat
 it as a lead rather than a result:
 
-- Six of the 12 alarms were on `motocross-jump`. The random-selection test
-  ignores this clustering, and five selections and two actions were tried.
+- Six of the 12 alarms were on `motocross-jump`, and they supplied 2.21 of
+  the 2.37 summed gain. The other six were worth .026 per call, less than a
+  random opportunity. The random-selection test ignores this clustering,
+  and five selections and two actions were tried.
 - It is offline, without retries, and on top of fixed N=3. Anticipate
   already refreshes more often under sustained motion, so the test that
   matters is this trigger on top of Anticipate, at matched calls, live.
