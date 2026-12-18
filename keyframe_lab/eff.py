@@ -48,8 +48,16 @@ from .lean import roi_box
 _K5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
 
 
-def guided_filter(guide: np.ndarray, p: np.ndarray, r: int = 4, eps: float = 1e-3) -> np.ndarray:
-    """Grey guided filter. guide in [0, 1] float32, p soft mask float32."""
+def guided_filter(
+    guide: np.ndarray, p: np.ndarray, r: int = 4, eps: float = 1e-3, s: int = 1
+) -> np.ndarray:
+    """Grey guided filter. guide in [0, 1] float32, p soft mask float32.
+
+    s > 1: the fast guided filter (He & Sun 2015). The coefficients come from 1/s-resolution
+    copies with radius r/s and are upsampled before being applied to the full-resolution
+    guide. About 3x cheaper at s=2 on a full frame; s=1 is the exact filter."""
+    if s > 1:
+        return _fast_guided_filter(guide, p, r, eps, s)
     k = (2 * r + 1, 2 * r + 1)
     box = lambda x: cv2.boxFilter(x, -1, k, borderType=cv2.BORDER_REFLECT)  # noqa: E731
     mi, mp = box(guide), box(p)
@@ -58,6 +66,24 @@ def guided_filter(guide: np.ndarray, p: np.ndarray, r: int = 4, eps: float = 1e-
     a = cov / (var + eps)
     b = mp - a * mi
     return np.clip(box(a) * guide + box(b), 0, 1)
+
+
+def _fast_guided_filter(guide, p, r, eps, s):
+    h, w = guide.shape
+    small = (max(1, w // s), max(1, h // s))
+    gs = cv2.resize(guide, small, interpolation=cv2.INTER_AREA)
+    ps = cv2.resize(p, small, interpolation=cv2.INTER_AREA)
+    k = 2 * max(1, round(r / s)) + 1
+    box = lambda x: cv2.boxFilter(x, -1, (k, k), borderType=cv2.BORDER_REFLECT)  # noqa: E731
+    mi, mp = box(gs), box(ps)
+    a = cv2.divide(
+        cv2.subtract(box(cv2.multiply(gs, ps)), cv2.multiply(mi, mp)),
+        cv2.add(cv2.subtract(box(cv2.multiply(gs, gs)), cv2.multiply(mi, mi)), eps),
+    )
+    b = cv2.subtract(mp, cv2.multiply(a, mi))
+    up = lambda x: cv2.resize(box(x), (w, h), interpolation=cv2.INTER_LINEAR)  # noqa: E731
+    q = cv2.add(cv2.multiply(up(a), guide), up(b))
+    return cv2.min(cv2.max(q, 0.0), 1.0)
 
 
 class Dis:
@@ -169,6 +195,9 @@ class EffChained:
     trigger: str | None = None
     tau: float = 0.0
     min_gap: int = 1
+    # trigger="learned": a schedule.TreeEnsemble (.npz) scoring schedule.ChainFeatures after
+    # each warp; the detector fires when the score > tau (n is then the longest gap).
+    trigger_model: str | None = None
     ego: str | None = None
     refiner: object = None  # RefinerLite on the output (the chain itself stays unrefined)
     refiner_tag: str = ""
@@ -178,7 +207,27 @@ class EffChained:
     label: str = ""
     name: str = "eff"
     retry_empty: bool = False
+    snap_scale: int = 1  # >1: fast guided filter at 1/snap_scale resolution (guided_filter s)
+    # trace=True keeps the last warp step's intermediates in `last_step` (box, flow, pre-snap
+    # crop, ...) for keyframe-scheduling features (schedule.py). It never changes outputs.
+    trace: bool = field(default=False, repr=False)
+    last_step: dict | None = field(default=None, repr=False)
     _grid: tuple = field(default=None, repr=False)
+    _tmodel: object = field(default=None, repr=False)
+
+    def _learned(self, shape):
+        """(ChainFeatures, TreeEnsemble) for trigger="learned". Switches the warp trace on.
+        The tables the model was trained on had no motion gate and no ego pre-warp."""
+        if self.gate is not None or self.ego is not None:
+            raise ValueError('trigger="learned" does not support the motion gate or ego')
+        if not self.trigger_model:
+            raise ValueError('trigger="learned" needs trigger_model')
+        from .schedule import ChainFeatures, TreeEnsemble  # schedule imports this module
+
+        if self._tmodel is None:
+            self._tmodel = TreeEnsemble.load(self.trigger_model)
+        self.trace = True
+        return ChainFeatures(shape), self._tmodel
 
     @property
     def params(self):
@@ -192,6 +241,8 @@ class EffChained:
                 s += f" {k}={v}"
         if self.snap is not None and self.snap_r != 4:
             s += f" r={self.snap_r}"
+        if self.snap is not None and self.snap_scale != 1:
+            s += f" fast/{self.snap_scale}"
         if self.snap_key:
             s += " snapkey"
         if self.fb:
@@ -217,6 +268,7 @@ class EffChained:
         anchor -> current pixel coords (ego pre-warp), or None. Returns (soft, stats)."""
         h, w = g.shape
         st = {"fb_err": np.nan, "resid": np.nan, "motion": 0.0}
+        self.last_step = None
         if self.roi:
             box = roi_box(soft > 0.5, 0.15, 16)
             if box is None:
@@ -270,8 +322,22 @@ class EffChained:
         crop = cv2.remap(
             soft, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0
         )
+        pre = crop
         if self.snap is not None:
-            crop = guided_filter(cur.astype(np.float32) / 255, crop, self.snap_r, self.snap)
+            crop = guided_filter(
+                cur.astype(np.float32) / 255, crop, self.snap_r, self.snap, self.snap_scale
+            )
+        if self.trace:
+            self.last_step = {
+                "box": box,
+                "flow": f,
+                "pre": pre,
+                "post": crop,
+                "mx": mx,
+                "my": my,
+                "cur": cur,
+                "homography": H,
+            }
         m = crop > 0.5
         if self.trigger in ("fb", "resid"):
             mu = m.astype(np.uint8)
@@ -297,7 +363,11 @@ class EffChained:
         y0, y1, x0, x1 = box
         out = np.zeros_like(soft)
         out[y0:y1, x0:x1] = guided_filter(
-            g[y0:y1, x0:x1].astype(np.float32) / 255, soft[y0:y1, x0:x1], self.snap_r, self.snap
+            g[y0:y1, x0:x1].astype(np.float32) / 255,
+            soft[y0:y1, x0:x1],
+            self.snap_r,
+            self.snap,
+            self.snap_scale,
         )
         return out
 
@@ -324,15 +394,21 @@ class EffChained:
         keys = _Keyframes(self.n, self.retry_empty)
         motion_acc = 0.0
         area0 = 1.0
+        learned = self.trigger == "learned"
+        fx = tm = None
         for t in range(oracle.num_frames):
             frame = oracle.frame(t)
             t0 = time.perf_counter()
             g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            if learned and fx is None:
+                fx, tm = self._learned(g.shape)
             fire = t >= keys.due or keys.retry
             retry = False
             flowed = False
             sig = np.nan
+            refined = None  # the refiner's output, when computed before the decision
             if not fire:
+                prev_anchor = anchor_g
                 H = None
                 if self.ego == "gyro":
                     H = homs[t] @ H_acc
@@ -361,12 +437,20 @@ class EffChained:
                     sig = motion_acc
                 elif self.trigger == "area":
                     sig = abs(float((soft > 0.5).sum()) / area0 - 1)
+                elif learned:  # the refiner's correction is a feature, so refine first
+                    refined = soft
+                    if self.refiner is not None:
+                        refined = self.refiner(frame, soft)
+                        oracle.counts.refine += 1
+                    f = fx.step(g, prev_anchor, soft, refined, self.last_step)
+                    sig = float(tm.predict(f)[0])
                 if self.trigger and t - keys.last >= self.min_gap and sig > self.tau:
                     fire = True
             cheap_ms = (time.perf_counter() - t0) * 1e3
             if fire:
                 previous = soft
-                soft = oracle.heavy(t).astype(np.float32)
+                raw = oracle.heavy(t).astype(np.float32)
+                soft = raw
                 if self.snap_key:
                     t1 = time.perf_counter()
                     soft = self._snap_full(soft, g)
@@ -374,10 +458,14 @@ class EffChained:
                         time.perf_counter() - t1
                     ) * 1e3  # billed, though keyframe cheap_ms isn't pooled
                 retry = keys.observe(t, previous, soft)
+                if learned:
+                    fx.key(g, raw, soft)
                 anchor_g, H_acc, motion_acc = g, np.eye(3), 0.0
                 area0 = max(1.0, float((soft > 0.5).sum()))
             out = soft
-            if self.refiner is not None and not fire:
+            if not fire and refined is not None:
+                out = refined
+            elif self.refiner is not None and not fire:
                 t1 = time.perf_counter()
                 out = self.refiner(frame, soft)
                 cheap_ms += (time.perf_counter() - t1) * 1e3
@@ -410,27 +498,41 @@ class EffPipeline:
     def reset(self):
         self.t, self.soft, self.anchor_g = -1, None, None
         self.keys = _Keyframes(self.cfg.n, self.cfg.retry_empty)
+        self._fx = self._tm = None
 
     def step(self, frame):
+        """Only the fixed schedule and trigger="learned" are supported here; the other
+        Stage 7 triggers exist in EffChained.run (offline) only."""
         t0 = time.perf_counter()
         c = self.cfg
         self.t += 1
         g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        learned = c.trigger == "learned"
+        if learned and self._fx is None:
+            self._fx, self._tm = c._learned(g.shape)
         fire = self.t >= self.keys.due or self.keys.retry
         retry = False
         if not fire:
+            prev_anchor = self.anchor_g
             if c.gate is None or c._moved(self.soft, g, self.anchor_g) >= c.gate:
                 self.soft = c._step(self.soft, g, self.anchor_g)[0]
                 self.anchor_g = g
             out = self.soft
             if self.refiner is not None:
                 out = self.refiner(frame, self.soft)
-        else:
+            if learned:
+                f = self._fx.step(g, prev_anchor, self.soft, out, c.last_step)
+                sig = float(self._tm.predict(f)[0])
+                fire = self.t - self.keys.last >= c.min_gap and sig > c.tau
+        if fire:
             previous = self.soft
-            self.soft = self.heavy(frame).mask.astype(np.float32)
+            raw = self.heavy(frame).mask.astype(np.float32)
+            self.soft = raw
             if c.snap_key:
                 self.soft = c._snap_full(self.soft, g)
             retry = self.keys.observe(self.t, previous, self.soft)
+            if learned:
+                self._fx.key(g, raw, self.soft)
             self.anchor_g = g
             out = self.soft
         return out > 0.5, {
