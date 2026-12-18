@@ -4,6 +4,10 @@ Commands for stages 1 to 5 (cloud CPU). Stage 6 runs on the laptop: commands are
 [`npu/README.md`](npu/README.md) and [`energy/README.md`](energy/README.md), setup in
 [`laptop.md`](laptop.md).
 
+For the current experiments see [scheduler training and caches](sched/README.md#reproduce),
+[the two 30 fps studies](sched/deadline/README.md#reproduction),
+[motion forecasting](sched/forecast/README.md) and [video rendering](video/README.md).
+
 ## Setup
 
 ```bash
@@ -59,6 +63,11 @@ keyframe_lab/
   ort_seg.py      YOLO11-seg on ONNX Runtime (cpu / DirectML iGPU / VitisAI NPU), no torch at run time
   npu_async.py    Stage 6: keyframe model on the NPU in parallel with the warps (look-ahead and live)
   winml_eps.py    Stage 6: fetch and register AMD's VitisAI provider through Windows ML
+  eff.py          Fixed cadence, retries, edge snapping and the live pipeline
+  schedule.py     Stage 8: replay tables, oracles and learned trigger inference
+  thumbnail.py    Pre-warp scheduling from recent low-resolution images
+  refresh.py      Synchronous refresh and causal background detection
+  motion_rescue.py Foreground tracking and translation-compensated DIS
   evaluate.py     per-frame IoU vs pseudo-GT and DAVIS GT, cost model
 scripts/
   cache_davis.py      cache heavy + tiny masks for every DAVIS sequence
@@ -68,7 +77,10 @@ scripts/
   davis_spot_check.py contact sheet: DAVIS person GT vs heavy model, per sequence
   run_latency.py      Stage 3: latency sweep
   live.py             Stage 3: three-panel demo with graphs (webcam, video, or DAVIS replay)
-  render_video.py     README video: strategy panels + live IoU and compute graphs, from caches
+  render_video.py     README videos: predictions, IoU and call timelines from caches
+  sched_*.py          Scheduler tables, training, plots and live comparisons
+  deadline_*.py       Pre-warp policies, latency traces and grouped metrics
+  forecast_motion.py  Offline two-frame speed increase prediction
   stage4.py           Stage 4: build data, train refiner + trigger, evaluate on DAVIS val
   plot_stage4.py      Stage 4 charts + trigger-vs-every-N headline
   failures.py         Stage 4 failure breakdown + soccer ball

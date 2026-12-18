@@ -1,5 +1,33 @@
 # Rendering the videos
 
+## Deadline comparison: all eight validation clips
+
+![Detector and mask comparison on motocross-jump](deadline.gif)
+
+| Video | DAVIS clips | Frame-level experiment |
+|---|---|---|
+| [Part 1 · MP4](deadline.mp4) | `motocross-jump`, `paragliding-launch`, `bike-packing`, `parkour` | [Scores and calls](deadline.json) |
+| [Part 2 · MP4](deadline-more.mp4) | `horsejump-high`, `lab-coat`, `loading`, `shooting` | [Scores and calls](deadline-more.json) |
+
+Each panel uses **the same YOLO11m-seg INT8 288×512**. The left panel runs
+it on every frame. The center uses a fixed three-frame cadence and fast
+edge snapping. The right uses Anticipate, fast snapping and foreground
+motion rescue. Anticipate predicts the value of a refresh and applies
+motion guards. It is **not** the separate [acceleration forecast](../sched/forecast/README.md).
+
+Compare the two kinds of motion in part 1. On `motocross-jump`, switching
+from the middle to the right panel raises IoU from .678 to .724 with five
+extra detector calls. On `paragliding-launch`, it raises IoU from .827 to
+.855 with nine fewer. There are counterexamples: on `loading` IoU falls
+from .898 to .892. Showing all eight clips avoids selecting just the wins.
+
+This is a replay from cached detections, **not a speed test**.
+[The hardware study](../sched/deadline/README.md) measures arrival-to-mask
+latency. The [first pass](../sched/deadline/all36_bestperf/round1.jsonl)
+records per-frame IoU and keyframe indices, not the raw predicted masks.
+
+## Original person and sports ball comparisons
+
 The [person comparison](keyframe.mp4) and [sports ball example](soccerball.mp4)
 replay the same YOLO11n and YOLO11m INT8 model configurations used for the
 [validation runs](../validation/specs.json). Detections come from NPU caches.
@@ -30,6 +58,28 @@ The animations play at half the original 24 fps.
   person clips and has no associated power measurement.
 
 ## Commands
+
+### Deadline videos
+
+Complete the [NPU and cache setup](../sched/README.md#reproduce), then
+[fit the thumbnail policies](../sched/deadline/README.md#reproduction).
+There is no need to rerun the timed benchmarks. The preset uses the
+cached YOLO11m masks, the fitted `v2` policy and the NPU refiner. Install
+FFmpeg with libx264 on the path. Run from the repository root:
+
+```powershell
+$env:PYTHONPATH='.'
+$py = '.venv-npu\Scripts\python.exe'
+& $py scripts/render_video.py --preset deadline --npu-refiner `
+    --seq motocross-jump paragliding-launch bike-packing parkour `
+    --out docs/video/deadline.mp4 --panel-width 440 `
+    --gif docs/video/deadline.gif --gif-seqs motocross-jump --gif-width 864 --gif-fps 12 --gif-colors 80
+& $py scripts/render_video.py --preset deadline --npu-refiner `
+    --seq horsejump-high lab-coat loading shooting `
+    --out docs/video/deadline-more.mp4 --panel-width 440
+```
+
+### Original videos
 
 First [set up the project](../../README.md#installation), including the NPU
 exports and the YOLO11x reference caches. Install FFmpeg with libx264 and put it
