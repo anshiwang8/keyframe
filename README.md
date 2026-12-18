@@ -62,8 +62,8 @@ two-frame speedups above chance, but on held-out clips no better than the
 current flow speed near the person (average precision 0.22 vs 0.29; base
 rate 0.12). Even the true speedup labels did not pick useful moments to
 move or add a detector call. Adding calls where **current** motion was high
-did help offline (+0.005 IoU from 12 calls), mostly on one clip. That
-trigger still needs a live test at matched calls.
+did help offline (+0.005 IoU from 12 calls), but 93% of that gain came
+from one clip. That trigger still needs more clips and a live test.
 
 ### Original accuracy comparison on eight validation clips
 
