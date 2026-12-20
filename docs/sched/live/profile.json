@@ -1,0 +1,49 @@
+{
+  "label": "Learned train28 1/6",
+  "providers": [
+    "VitisAIExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "refiner_providers": [
+    "VitisAIExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "frames": 476,
+  "val_iou": 0.7782990600173061,
+  "detector_calls": 93,
+  "warmup_frames_in_profile": 8,
+  "cProfile": {
+    "OrtSegmenter.__call__": {
+      "calls": 94,
+      "cumulative_seconds": 3.1494638000000004
+    },
+    "EffPipeline.step": {
+      "calls": 484,
+      "cumulative_seconds": 11.0247545
+    },
+    "ChainFeatures.step": {
+      "calls": 473,
+      "cumulative_seconds": 2.8805402
+    },
+    "EffChained._snap_full": {
+      "calls": 94,
+      "cumulative_seconds": 0.33445260000000004
+    },
+    "RefinerLite.__call__": {
+      "calls": 473,
+      "cumulative_seconds": 1.2378616
+    },
+    "ChainFeatures.key": {
+      "calls": 94,
+      "cumulative_seconds": 0.1800538
+    },
+    "EffChained._step": {
+      "calls": 473,
+      "cumulative_seconds": 2.8634044000000003
+    },
+    "TreeEnsemble.predict": {
+      "calls": 473,
+      "cumulative_seconds": 0.1259598
+    }
+  }
+}

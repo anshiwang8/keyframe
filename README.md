@@ -4,24 +4,68 @@
 every third frame, moves the mask with optical flow and refines its edges
 between detections. A single retry helps when the detector loses a person.
 
-On one AMD Ryzen AI laptop, Keyframe made **65.9% fewer YOLO11m calls** and
-used **31.5% less energy per frame** than running raw YOLO11m on every
-frame. Mean mask IoU on eight DAVIS validation clips was close
-(0.8036 vs 0.8024). Running YOLO11m with edge snapping on every frame scored
-higher (0.8198).
+On one AMD Ryzen AI laptop, the default made **65.9% fewer YOLO11m calls**
+and used **31.5% less energy above idle per frame** than running raw YOLO11m
+on every frame. Mean mask IoU on eight DAVIS validation clips was close
+(0.8036 vs 0.8024).
 
-[Results](#results) · [Method](#method) · [Limitations](#limitations-and-failure-cases) · [Setup](#installation) · [Reproduce](docs/validation/README.md) · [Earlier experiments](#documentation)
+The latest [30 fps study](docs/sched/deadline/README.md) keeps **the same
+YOLO11m at 288×512**. On AC power, a faster edge filter alone cut the share
+of late masks from **5.44% to 0.06%**. A second variant spends more calls
+on moving subjects and corrects large motion before applying optical flow.
 
-![YOLO11n, YOLO11m and Keyframe on DAVIS, with mask IoU and a timeline of detector calls](docs/video/keyframe.gif)
+[Results](#results) · [Videos](docs/video/README.md) · [Motion forecasts](docs/sched/forecast/README.md) · [Method](#method) · [Setup](#installation) · [Reproduce](#reproducing-the-results)
 
-White outlines show DAVIS labels. The colored areas show predictions. Watch the
-yellow tick on `motocross-jump`. Keyframe loses the rider on frame 16 and
-retries on frame 17. On `parkour`, the smaller model scores slightly higher.
-[Four-clip video](docs/video/keyframe.mp4) · [Scores and counts](docs/video/keyframe.json)
+![Mask predictions and detector calls on motocross-jump: every frame, fixed cadence with fast snap, and adaptive cadence with motion rescue](docs/video/deadline.gif)
+
+White outlines are the hand labels; color shows each prediction. On
+`motocross-jump` the adaptive method uses 20 detections instead of 15.
+On `paragliding-launch` it uses 18 instead of 27. Both clips improve, but
+not every clip does. The videos show mask quality, not real-time playback.
+
+[Watch part 1](docs/video/deadline.mp4) · [Watch part 2](docs/video/deadline-more.mp4) · [Original YOLO11n comparison](docs/video/keyframe.mp4)
 
 ## Results
 
-### Accuracy on eight validation clips
+### How often does the mask arrive late?
+
+Each method processed 2,410 frames twice on AC, in opposite orders. A miss
+means the mask arrived more than one frame interval (33⅓ ms) after the
+scheduled input, including backlog. Calls are per pass, including retries.
+Timing covers all 36 clips; IoU uses just the eight held-out clips.
+
+| Method | YOLO calls | Late | p95 latency | Validation IoU |
+|---|---:|---:|---:|---:|
+| Fixed N=3 (default) | 822 | 5.44% | 33.52 ms | 0.8036 |
+| Fixed N=3 + fast snap | 822 | **0.06%** | 29.51 ms | 0.8035 |
+| Anticipate + fast snap + motion rescue | 817 | 0.19% | 29.78 ms | **0.8122** |
+| Compact + fast snap, deferred detections | 597 | 0.00% | 17.67 ms | 0.7720 |
+| YOLO11n every frame | 2,410 | 0.00% | 17.68 ms | 0.7380 |
+| YOLO11m every frame | 2,410 | 0.00% | 27.54 ms | 0.8024 |
+
+**Fast snap** computes filter coefficients at half resolution, then applies
+them to the full-resolution image. **Anticipate** estimates the value of
+refreshing a mask, not future speed. With motion rescue it improved IoU on
+fast validation frames from 0.7330 to 0.7554. Its overall gain is uncertain:
+it won on four of eight clips. **Compact** matched YOLO11n's p95 by using
+older detections, but lost 0.032 IoU against the default.
+
+These are experiments, not new defaults. We did not measure their energy
+use. The battery results below are a separate experiment, not a baseline
+for AC latency. [Both passes, controls, and limitations](docs/sched/deadline/README.md)
+
+### Can we predict when a person will speed up?
+
+Not usefully, in [an offline pilot](docs/sched/forecast/README.md) that kept
+YOLO11m unchanged. Small models trained on grayscale thumbnails ranked
+two-frame speedups above chance, but on held-out clips no better than the
+current flow speed near the person (average precision 0.22 vs 0.29; base
+rate 0.12). Even the true speedup labels did not pick useful moments to
+move or add a detector call. Adding calls where **current** motion was high
+did help offline (+0.005 IoU from 12 calls), but 93% of that gain came
+from one clip. That trigger still needs more clips and a live test.
+
+### Original accuracy comparison on eight validation clips
 
 We compared the same **476 frames** in every configuration. The refiner was
 developed on 28 other clips. Higher intersection over union (IoU) means a
@@ -104,8 +148,9 @@ already arrived. When it needs a detection it waits for the result.
 
 The [look-ahead pipeline](keyframe_lab/npu_async.py) can process a future keyframe
 while the CPU works on earlier frames. It has a different latency model. See the
-[recorded-video experiments](docs/npu/README.md) for those results. All current
-comparisons above use the blocking path with no look-ahead.
+[recorded-video experiments](docs/npu/README.md) for those results. None of
+the live comparisons above reads future frames. Compact can submit a
+detection in the background and use it on a later input.
 
 ### NPU acceleration
 
@@ -248,6 +293,15 @@ also supports recorded video and the earlier CPU experiments.
 
 ## Reproducing the results
 
+**No laptop NPU or DAVIS download needed to verify the deadline table.**
+With Python, NumPy and pytest, run `python -m pytest -q tests/test_deadline_archive.py`
+from the repository root. The checks recompute latency, deadline misses
+and validation IoU from the [archived traces](docs/sched/deadline/all36_bestperf/).
+
+- [Deadline study](docs/sched/deadline/README.md#reproduction) covers the
+  AC measurements, scheduler training and slow-detector emulation.
+- [Motion forecasting](docs/sched/forecast/README.md) tests whether past
+  and current frames predict a speed increase over the next two frames.
 - [Current measurements and commands](docs/validation/README.md) cover battery
   logging, per-clip scores, scale isolation, matched NPU replays and empty scenes.
 - [Renderer instructions](docs/video/README.md) reproduce the videos from cached
@@ -281,7 +335,10 @@ supersedes the Stage 7 headline numbers.
 | [Stage 6](docs/npu/README.md) | How do recorded and paced workloads differ on the NPU? |
 | [Stage 6 energy](docs/energy/README.md) | How did those configurations compare on battery? |
 | [Stage 7](docs/eff/README.md) | How do edge snapping, refinement and simulated camera motion affect accuracy? |
-| [Current validation](docs/validation/README.md) | What survives a controlled rerun with the fixes? |
+| [Stage 8](docs/sched/README.md) · [NPU test](docs/sched/live/README.md) | Does learning when to call the detector improve accuracy or reduce processing time? |
+| [30 fps deadlines](docs/sched/deadline/README.md) | What fixes late masks, and where does motion rescue help? |
+| [Motion forecasting](docs/sched/forecast/README.md) | Can a model predict a speed increase before it happens? |
+| [Default validation](docs/validation/README.md) | What survives a controlled rerun with the fixes? |
 | [Laptop setup](docs/laptop.md) | How are the Windows execution providers configured? |
 
 ## References
@@ -299,7 +356,7 @@ supersedes the Stage 7 headline numbers.
 
 AGPL-3.0, see [`LICENSE`](LICENSE). The project depends on Ultralytics YOLO11, which is
 AGPL-3.0, and uses its pretrained weights. Its other dependencies (ONNX Runtime, ONNX, OpenCV,
-NumPy, PyTorch, pandas, Matplotlib, Pillow, psutil) use permissive licenses that are compatible
+NumPy, PyTorch, pandas, Matplotlib, Pillow, scikit-learn, psutil) use permissive licenses that are compatible
 with AGPL-3.0. The AMD NPU driver and VitisAI execution provider are installed through Windows
 and are not distributed here. DAVIS frames appear in the rendered videos and figures under
 `docs/`. Please cite the DAVIS 2017 paper (above) if you use the data.

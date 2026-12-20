@@ -21,6 +21,8 @@ protocol (run(oracle) yields (mask, info)). Other key=values go to its construct
     python scripts/render_video.py --seq motocross-jump parkour bike-packing tennis \\
         --gif docs/video/keyframe.gif --gif-seqs motocross-jump parkour --gif-width 880 --gif-fps 8
     python scripts/render_video.py --preset cpu --seq parkour      # Stage 5 cloud CPU panels
+    python scripts/render_video.py --preset deadline --seq parkour --npu-refiner \\
+        --out docs/video/deadline.mp4   # deadline-study panels (docs/sched/deadline)
     python scripts/render_video.py --seq tennis \\
         --panel "heavy" --panel "tiny" --panel "warp_chained n=8 flow=fast@0.5 label='new best config'"
     python scripts/render_video.py --davis data/DAVIS_ball --cache-root runs/davis_ball --seq soccerball --gt all
@@ -52,6 +54,70 @@ from keyframe_lab.evaluate import CostModel
 from keyframe_lab.flow import DISFlow
 from keyframe_lab.masks import iou
 
+DEADLINE_PLAN = Path(__file__).resolve().parents[1] / "docs/sched/deadline/all36_bestperf/plan.json"
+DEADLINE_LABELS = {
+    "fixed_fast": "Keyframe, fast snap",
+    "early_rescue": "Anticipate sync, fast snap + rescue",
+}
+
+
+class DeadlineReplay:
+    """Replay the archived synchronous specs, without rebuilding training-time configs."""
+
+    name = "deadline"
+
+    def __init__(self, config):
+        label = DEADLINE_LABELS[config]
+        specs = json.loads(DEADLINE_PLAN.read_text(encoding="utf-8"))["specs"]
+        (self.spec,) = [s for s in specs if s["label"] == label]
+        if self.spec["mode"] not in ("eff", "refresh") or self.spec.get("deferred"):
+            raise ValueError(f"Expected synchronous eff/refresh: {label}")
+        self.refiner_path = self.spec["refiner"]
+        self.refiner = None
+
+    def run(self, oracle):
+        from keyframe_lab.eff import EffChained
+        from keyframe_lab.models import SegResult
+        from keyframe_lab.refiner_lite import RefinerLite
+        from keyframe_lab.refresh import RefreshPipeline
+        from keyframe_lab.thumbnail import ThumbnailPolicy
+
+        spec = self.spec
+        if self.refiner is None:
+            self.refiner = RefinerLite.load(self.refiner_path, onnx=True)
+        cfg = EffChained(
+            spec["n"],
+            snap=spec["snap"],
+            snap_r=spec["snap_r"],
+            snap_key=spec["snap_key"],
+            retry_empty=spec["retry_empty"],
+            snap_scale=spec["snap_scale"],
+            refiner=self.refiner,
+        )
+        if spec["mode"] == "eff":
+            yield from cfg.run(oracle)
+            return
+
+        # Synchronous detection runs before the next input is pulled. Index by position,
+        # not pixels: repeated images can still have distinct cache rows.
+        t = 0
+
+        def frames():
+            nonlocal t
+            for t in range(oracle.num_frames):
+                yield oracle.frame(t)
+
+        def heavy(frame):
+            return SegResult(oracle.heavy(t), 0)
+
+        policy = ThumbnailPolicy(spec["trigger_model"], spec["tau"], spec["variant"])
+        pipe = RefreshPipeline(heavy, cfg, self.refiner, policy, rescue=spec["rescue"])
+        try:
+            yield from pipe.run(frames())
+        finally:
+            pipe.close()
+
+
 REGISTRY = {
     "heavy": strategies.HeavyEveryFrame,
     "tiny": strategies.TinyEveryFrame,
@@ -61,7 +127,9 @@ REGISTRY = {
     "late_hold_last": latency.LateHoldLast,
     "catchup_chained": latency.CatchUpChained,
     "catchup_straight": latency.CatchUpStraight,
+    "deadline": DeadlineReplay,
 }
+
 # Same models as docs/validation/specs.json. Battery measurements describe a session,
 # so the video reports exact call counts instead of assigning flat energy to each frame.
 NPU_PANELS = [
@@ -73,6 +141,13 @@ NPU_PANELS = [
 ]
 NPU_NOTE = "White outline = DAVIS label   ·   Color = prediction"
 CPU_NOTE = "compute = calls x median ms per call on a 4-core CPU (docs/bench, docs/lean)"
+DEADLINE_PANELS = [
+    NPU_PANELS[1],
+    "deadline config=fixed_fast cache=yolo11m-seg_288x512_int8_npu@npu label='Fixed + fast snap'",
+    "deadline config=early_rescue cache=yolo11m-seg_288x512_int8_npu@npu "
+    "label='Anticipate + rescue'",
+]
+DEADLINE_NOTE = "White outline = DAVIS label   ·   Both keyframe methods use fast snap"
 # Stage 5 cloud CPU setup (the README video before Stage 6).
 CPU_PANELS = [
     "heavy label='Big model every frame (YOLO11x-seg)' short='Big model'",
@@ -113,7 +188,6 @@ class Panel:
     breakdown: dict = field(default_factory=dict)  # avg ms/frame per call type
     ms_per_frame: float = 0.0
     mj_per_frame: float | None = None  # measured energy per frame (docs/energy), flat
-
     short_label: str | None = None
 
     @property
@@ -172,7 +246,17 @@ CALLS = (
 
 
 def run_panels(
-    specs, frames, heavy, tiny, gt, cost: CostModel, bench: dict, run_dir: Path, refiner=None
+    specs,
+    frames,
+    heavy,
+    tiny,
+    gt,
+    cost: CostModel,
+    bench: dict,
+    run_dir: Path,
+    refiner=None,
+    *,
+    skip_empty_gt=False,
 ):
     """Replay each spec. Per-frame compute is the cost model applied to the calls the
     strategy made between two yields, i.e. the calls it needed to produce that frame.
@@ -183,6 +267,7 @@ def run_panels(
     warp, refiner) at a flat MS, for strategies timed end to end (e.g. lean.LeanChained)."""
     stores: dict[str, strategies.FlowStore] = {}
     panels = []
+    scored = gt.any(axis=(1, 2)) if skip_empty_gt else np.ones(len(frames), bool)
     for i, spec in enumerate(specs):
         strat, label, flow, opts = parse_spec(spec)
         if refiner is not None and getattr(strat, "refiner_path", None):
@@ -190,6 +275,8 @@ def run_panels(
         key_masks = heavy.masks
         if "cache" in opts:
             key_masks = MaskCache.load(run_dir / f"{opts['cache']}.npz").masks
+            if key_masks.shape != frames.shape[:3]:
+                raise ValueError(f"{opts['cache']}: masks {key_masks.shape} vs {frames.shape[:3]}")
         store = None
         if flow:
             if flow not in stores:
@@ -227,7 +314,7 @@ def run_panels(
         for t, (m, info) in enumerate(strat.run(oracle)):
             p.masks.append(m)
             p.infos.append(info)
-            p.ious.append(np.nan if m is None else iou(m, gt[t]))
+            p.ious.append(iou(m, gt[t]) if m is not None and scored[t] else np.nan)
             d = {k: getattr(oracle.counts, k) - prev[k] for k in unit}
             p.detector_calls.append(d["heavy"] + d["tiny"])
             prev = {k: getattr(oracle.counts, k) for k in unit}
@@ -331,6 +418,10 @@ def _plot(
         lx += int(fonts.small.getlength(txt)) + 32
 
 
+def _mean_label(scores):
+    return f"{np.nanmean(scores):.3f}" if np.isfinite(scores).any() else "—"
+
+
 def comparison(t, frames, gt, panels, seq, fonts, pw, speed, keys, note):
     """The three NPU panels share a fixed canvas even when source aspect ratios differ."""
     head, ph, width = 64, round(pw * 9 / 16), 3 * pw
@@ -353,7 +444,8 @@ def comparison(t, frames, gt, panels, seq, fonts, pw, speed, keys, note):
         cv2.rectangle(canvas, (x, 0), (x + pw - 1, 4), bgr(p.color), -1)
         texts.append(((x + 14, 10), p.label, fonts.title, TEXT))
         calls = sum(p.detector_calls[: t + 1])
-        sub = f"IoU {p.ious[t]:.2f}    ·    YOLO calls {calls} / {t + 1}"
+        score = f"{p.ious[t]:.2f}" if np.isfinite(p.ious[t]) else "—"
+        sub = f"IoU {score}    ·    YOLO calls {calls} / {t + 1}"
         texts.append(((x + 14, 36), sub, fonts.body, TEXT))
 
     k = panels[-1]
@@ -377,16 +469,17 @@ def comparison(t, frames, gt, panels, seq, fonts, pw, speed, keys, note):
         fonts,
         (0, graph, width, bottom),
         "Mask IoU by frame    ·    Legend shows the mean so far",
-        [(p.color, p.ious, p.short, f"{np.mean(p.ious[: t + 1]):.3f}") for p in panels],
+        [(p.color, p.ious, p.short, _mean_label(p.ious[: t + 1])) for p in panels],
         t,
         total,
         1.0,
         lambda v: f"{v:.1f}",
         ylabels=(0, 0.5, 1),
     )
-    texts.append(((14, bottom + 10), "Keyframe calls", fonts.body, TEXT))
+    timeline = "Anticipate calls" if isinstance(k.strategy, DeadlineReplay) else "Keyframe calls"
+    texts.append(((14, bottom + 10), timeline, fonts.body, TEXT))
     # One slot per frame. Retry calls are highlighted separately.
-    start = 160
+    start = max(160, int(fonts.body.getlength(timeline)) + 28)
     slot = (width - start - 16) / total
     for j in range(total):
         color = GRID if j <= t else "#232323"
@@ -583,13 +676,14 @@ def main():
     ap.add_argument(
         "--preset",
         default="npu",
-        choices=["npu", "cpu"],
-        help="default panels, bench and footer: npu = validated laptop config, cpu = Stage 5 cloud CPU",
+        choices=["npu", "cpu", "deadline"],
+        help="default panels, bench and footer: npu = validated laptop config, "
+        "cpu = Stage 5 cloud CPU, deadline = the deadline-study panels (docs/sched/deadline)",
     )
     ap.add_argument(
         "--npu-refiner",
         action="store_true",
-        help="use the INT8 refiner on the NPU for the default comparison",
+        help="use the INT8 refiner on the NPU for the default comparison (presets npu, deadline)",
     )
     ap.add_argument(
         "--panel", action="append", help="strategy spec, repeatable (replaces the preset's panels)"
@@ -610,28 +704,46 @@ def main():
         "--gif-seqs", nargs="*", help="only these clips go in the GIF (default: the first)"
     )
     a = ap.parse_args()
-    if a.npu_refiner and (a.panel or a.preset != "npu"):
-        ap.error("--npu-refiner applies only to the default NPU comparison")
+    if a.npu_refiner and (a.panel or a.preset == "cpu"):
+        ap.error("--npu-refiner applies only to the default NPU and deadline comparisons")
     with tempfile.TemporaryDirectory() as tmp:
         render(a, Path(tmp))
 
 
+def panel_summary(p, *, deadline=False):
+    """Use the archive's zero-based indices and null IoU on unscored frames."""
+    result = {
+        "mean_iou": float(np.nanmean(p.ious)) if np.isfinite(p.ious).any() else None,
+        "detector_calls": sum(p.detector_calls),
+        "retry_frames": [t for t, info in enumerate(p.infos) if info.get("retry")],
+    }
+    if deadline:
+        result["trace"] = {
+            "iou": [v if np.isfinite(v) else None for v in p.ious],
+            "keyframes": [t for t, calls in enumerate(p.detector_calls) if calls],
+        }
+    return result
+
+
 def render(a, tmp):
     npu = a.preset == "npu"
-    compare = npu and not a.panel
+    deadline = a.preset == "deadline" and not a.panel
+    compare = (npu and not a.panel) or deadline
     compose_frame = comparison if compare else compose
     refiner = None
+    if deadline or a.npu_refiner:
+        cv2.setNumThreads(4)
     if a.npu_refiner:
         from keyframe_lab.ort_seg import make_session
         from keyframe_lab.refiner_lite import RefinerLite
 
-        cv2.setNumThreads(4)
         refiner = RefinerLite.load("models/refiner_lite_m288snap.onnx", onnx=True)
         refiner._ort = make_session("models/refiner_lite_m288snap_int8.onnx", "npu")
         if refiner._ort.get_providers()[0] != "VitisAIExecutionProvider":
             raise RuntimeError(refiner._ort.get_providers())
     a.bench = a.bench or ("docs/video/bench_laptop.json" if npu else "docs/bench/bench.json")
-    a.note = a.note or (NPU_NOTE if npu else CPU_NOTE)
+    notes = {"npu": NPU_NOTE, "deadline": DEADLINE_NOTE, "cpu": CPU_NOTE}
+    a.note = a.note or notes[a.preset]
     if compare and not a.npu_refiner:
         a.note += "   ·   FP32 refiner preview"
     bench = {} if compare else json.loads(Path(a.bench).read_text())
@@ -642,7 +754,8 @@ def render(a, tmp):
             bench["heavy_ms"], bench["tiny_ms"], 0.0, bench["warp_ms"], bench.get("refine_ms", 0.0)
         )
     )
-    specs = a.panel or (NPU_PANELS if npu else CPU_PANELS)
+    presets = {"npu": NPU_PANELS, "deadline": DEADLINE_PANELS, "cpu": CPU_PANELS}
+    specs = a.panel or presets[a.preset]
     fonts = Fonts(1.4 if compare else 1)
     seg_files, gif_files, summary = [], [], []
     gif_seqs = set(a.gif_seqs or a.seq[:1])
@@ -652,7 +765,9 @@ def render(a, tmp):
             a.davis, a.cache_root, seq, a.gt, not compare
         )
         out_fps = out_fps or fps * a.speed
-        panels = run_panels(specs, frames, heavy, tiny, gt, cost, bench, run_dir, refiner)
+        panels = run_panels(
+            specs, frames, heavy, tiny, gt, cost, bench, run_dir, refiner, skip_empty_gt=deadline
+        )
         keys = keyframes(panels)
         clip_dir = tmp / f"{si:02d}_{seq}"
         clip_dir.mkdir()
@@ -731,11 +846,7 @@ def render(a, tmp):
             gif_files.append(gseg)
         row = {"seq": seq, "frames": len(frames)}
         for p in panels:
-            row[p.label] = {
-                "mean_iou": float(np.nanmean(p.ious)),
-                "detector_calls": sum(p.detector_calls),
-                "retry_frames": [t for t, info in enumerate(p.infos) if info.get("retry")],
-            }
+            row[p.label] = panel_summary(p, deadline=deadline)
             if not compare:
                 row[p.label].update(
                     ms_per_frame=round(p.ms_per_frame, 1),
