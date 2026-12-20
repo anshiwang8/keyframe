@@ -1,18 +1,28 @@
 name: lint
 
+# Pull requests and main only, so a push to a pull request's branch runs once, not twice.
+# workflow_dispatch adds a manual "Run workflow" button for any branch.
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels its unfinished run; runs on main always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   ruff:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.10"
       # Ruff only: no ML dependencies, no NPU. Keep the version in step with the dev extra.
@@ -20,11 +30,24 @@ jobs:
       - run: ruff format --check keyframe_lab scripts tests
       - run: ruff check keyframe_lab scripts tests
 
+  repo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      # Standard library only: Markdown links and anchors resolve, nothing tracked under
+      # data/, runs/ or weights/, and no file over 10 MB.
+      - run: python scripts/check_repo.py
+
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       # Full offline suite incl. scheduler tests needs scikit-learn and Pillow.
