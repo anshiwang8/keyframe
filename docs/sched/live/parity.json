@@ -1,0 +1,194 @@
+[
+  {
+    "seq": "bike-packing",
+    "label": "Learned train28 1/6",
+    "calls": 9,
+    "frames": 69,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "bike-packing",
+    "label": "Learned train28 1/3",
+    "calls": 19,
+    "frames": 69,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "bike-packing",
+    "label": "Learned all36 1/6",
+    "calls": 9,
+    "frames": 69,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "horsejump-high",
+    "label": "Learned train28 1/6",
+    "calls": 13,
+    "frames": 50,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "horsejump-high",
+    "label": "Learned train28 1/3",
+    "calls": 33,
+    "frames": 50,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "horsejump-high",
+    "label": "Learned all36 1/6",
+    "calls": 10,
+    "frames": 50,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "lab-coat",
+    "label": "Learned train28 1/6",
+    "calls": 7,
+    "frames": 47,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "lab-coat",
+    "label": "Learned train28 1/3",
+    "calls": 14,
+    "frames": 47,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "lab-coat",
+    "label": "Learned all36 1/6",
+    "calls": 3,
+    "frames": 47,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "loading",
+    "label": "Learned train28 1/6",
+    "calls": 6,
+    "frames": 50,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "loading",
+    "label": "Learned train28 1/3",
+    "calls": 14,
+    "frames": 50,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "loading",
+    "label": "Learned all36 1/6",
+    "calls": 6,
+    "frames": 50,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "motocross-jump",
+    "label": "Learned train28 1/6",
+    "calls": 18,
+    "frames": 40,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "motocross-jump",
+    "label": "Learned train28 1/3",
+    "calls": 31,
+    "frames": 40,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "motocross-jump",
+    "label": "Learned all36 1/6",
+    "calls": 20,
+    "frames": 40,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "paragliding-launch",
+    "label": "Learned train28 1/6",
+    "calls": 9,
+    "frames": 80,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "paragliding-launch",
+    "label": "Learned train28 1/3",
+    "calls": 17,
+    "frames": 80,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "paragliding-launch",
+    "label": "Learned all36 1/6",
+    "calls": 9,
+    "frames": 80,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "parkour",
+    "label": "Learned train28 1/6",
+    "calls": 19,
+    "frames": 100,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "parkour",
+    "label": "Learned train28 1/3",
+    "calls": 38,
+    "frames": 100,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "parkour",
+    "label": "Learned all36 1/6",
+    "calls": 20,
+    "frames": 100,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "shooting",
+    "label": "Learned train28 1/6",
+    "calls": 13,
+    "frames": 40,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "shooting",
+    "label": "Learned train28 1/3",
+    "calls": 23,
+    "frames": 40,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  },
+  {
+    "seq": "shooting",
+    "label": "Learned all36 1/6",
+    "calls": 12,
+    "frames": 40,
+    "same_keys_and_retries": true,
+    "max_error": 0.0
+  }
+]
