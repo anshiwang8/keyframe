@@ -96,6 +96,20 @@ def configs():
     # References in the same session: the big and the small model on every frame.
     reference = json.loads(Path("docs/validation/specs.json").read_text())
     out["yolo11m"], out["yolo11n"] = reference[1], reference[3]
+    # Compute study (docs/compute): the same networks exported with less CPU work per call, one
+    # CPU thread everywhere, for the references as well as for Keyframe.
+    one = dict(cv_threads=1, ort_threads=1)
+    big = dict(one, heavy="weights/yolo11m-seg_288x512_int8_npu_lean.onnx")
+    small = dict(one, heavy="weights/yolo11n-seg_384x640_int8_npu_lean.onnx")
+    key = dict(big, refiner_threads=1)
+    cheap = dict(snap_scale=4, margin=[0.08, 8])
+    out["m_lean"] = dict(reference[1], label="YOLO11m every frame, lean export", **big)
+    out["n_lean"] = dict(reference[3], label="YOLO11n every frame, lean export", **small)
+    out["kf_accurate"] = dict(out["early_rescue"], label="Keyframe accurate", **key)
+    out["kf_balanced"] = dict(base, label="Keyframe balanced", **key, **cheap)
+    out["kf_fast"] = dict(base, label="Keyframe fast", **key, **cheap, half_above=80_000) | dict(
+        n=4
+    )
     return out
 
 

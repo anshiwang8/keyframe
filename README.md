@@ -1,33 +1,51 @@
 # Keyframe
 
-**Video segmentation with fewer detector calls.** Keyframe runs YOLO11m-seg
-every third frame, moves the mask with optical flow and refines its edges
-between detections. A single retry helps when the detector loses a person.
+**Video segmentation that costs less than a small model and is about as
+accurate as a larger one.** Keyframe runs YOLO11m-seg on every third or fourth
+frame, moves the mask with optical flow and refines its edges in between.
 
-On one AMD Ryzen AI laptop, the default made **65.9% fewer YOLO11m calls**
-and used **31.5% less energy above idle per frame** than running raw YOLO11m
-on every frame. Mean mask IoU on eight DAVIS validation clips was close
-(0.8036 vs 0.8024).
+| 8 validation clips for accuracy, 36 clips for cost | Mask IoU | Time per frame | CPU per frame |
+|---|---:|---:|---:|
+| YOLO11n every frame (small) | 0.738 | 17.4 ms | 11.4 ms |
+| YOLO11m every frame (larger) | 0.802 | 23.9 ms | 14.6 ms |
+| **Keyframe balanced** | 0.801 | 14.7 ms | 10.4 ms |
+| **Keyframe fast** | 0.782 | **12.9 ms** | **9.5 ms** |
 
-The latest [30 fps study](docs/sched/deadline/README.md) keeps **the same
-YOLO11m at 288×512**. On AC power, a faster edge filter alone cut the share
-of late masks from **5.44% to 0.06%**. A second variant spends more calls
-on moving subjects and corrects large motion before applying optical flow.
+One AMD Ryzen AI laptop on AC power with the display off, NPU inference, and the
+same optimizations for every row.
+YOLO11n still has the lower tail latency (p95 20.5 ms against 28 ms). The
+validation set is small, the balanced setting's 8% CPU lead is provisional, and
+energy was not measured here.
+[Method, uncertainty and reproduction](docs/compute/README.md)
 
-[Results](#results) · [Videos](docs/video/README.md) · [Motion forecasts](docs/sched/forecast/README.md) · [Method](#method) · [Setup](#installation) · [Reproduce](#reproducing-the-results)
+[Results](#results) · [Drone footage](docs/drone/README.md) · [Videos](docs/video/README.md) · [Method](#method) · [Setup](#installation) · [Reproduce](#reproducing-the-results)
 
-![Mask predictions and detector calls on motocross-jump: every frame, fixed cadence with fast snap, and adaptive cadence with motion rescue](docs/video/deadline.gif)
+![YOLO11n, YOLO11m and Keyframe on motocross-jump, with mask IoU and the frames on which Keyframe calls the detector](docs/video/compute.gif)
 
-White outlines are the hand labels; color shows each prediction. On
-`motocross-jump` the adaptive method uses 20 detections instead of 15.
-On `paragliding-launch` it uses 18 instead of 27. Both clips improve, but
-not every clip does. The videos show mask quality, not real-time playback.
+White outlines are the hand labels; color shows each prediction. The smaller
+model loses the rider for long stretches. Keyframe calls the larger model on 15
+of 40 frames; here it scores between the two. The videos show mask quality, not
+real-time playback.
 
-[Watch part 1](docs/video/deadline.mp4) · [Watch part 2](docs/video/deadline-more.mp4) · [Original YOLO11n comparison](docs/video/keyframe.mp4)
+[Watch part 1](docs/video/compute.mp4) · [Watch part 2](docs/video/compute-more.mp4) · [Earlier comparisons](docs/video/README.md)
 
 ## Results
 
+### Following a person from a drone
+
+Given only a person's position in the first frame of real drone footage,
+Keyframe stayed on them for **95%** of the time on 31 held-out clips. YOLO11n on
+every whole frame managed 80% and used more CPU time. Most of that accuracy
+comes from pointing the detector at a crop around the person, so someone far
+away is not shrunk to a few pixels. With the same zoom on every frame, YOLO11n
+reached 93% and YOLO11m 97%; Keyframe needed 26% and 39% less CPU time than
+those. This is an offline test, not a flight.
+[Results and failures](docs/drone/README.md)
+
 ### How often does the mask arrive late?
+
+This earlier study used a faster power mode and the previous model exports, so
+compare its times only with each other.
 
 Each method processed 2,410 frames twice on AC, in opposite orders. A miss
 means the mask arrived more than one frame interval (33⅓ ms) after the
@@ -206,7 +224,8 @@ A drone is a motivating application. The tests used ground-level DAVIS video
 on one Windows laptop. [Stage 7](docs/eff/README.md) simulated camera rotation
 and a noisy gyro. A deployment claim would need aerial footage, real sensor
 timing and power measurements on the target hardware. No flight-time or
-accelerator-utilization gain was measured.
+accelerator-utilization gain was measured. A later [test on real drone
+footage](docs/drone/README.md) covers following one person offline.
 
 ### A different target
 
@@ -302,6 +321,8 @@ With Python, NumPy and pytest, run `python -m pytest -q tests/test_deadline_arch
 from the repository root. The checks recompute latency, deadline misses
 and validation IoU from the [archived traces](docs/sched/deadline/all36_bestperf/).
 
+- [Compute study](docs/compute/README.md#reproduce) covers the table at the top.
+- [Drone footage](docs/drone/README.md#reproduce) covers the UAV123 test.
 - [Deadline study](docs/sched/deadline/README.md#reproduction) covers the
   AC measurements, scheduler training and slow-detector emulation.
 - [Motion forecasting](docs/sched/forecast/README.md) tests whether past
@@ -340,6 +361,8 @@ supersedes the Stage 7 headline numbers.
 | [Stage 6 energy](docs/energy/README.md) | How did those configurations compare on battery? |
 | [Stage 7](docs/eff/README.md) | How do edge snapping, refinement and simulated camera motion affect accuracy? |
 | [Stage 8](docs/sched/README.md) · [NPU test](docs/sched/live/README.md) | Does learning when to call the detector improve accuracy or reduce processing time? |
+| [Compute](docs/compute/README.md) | Can Keyframe beat the smaller model on accuracy, time and CPU? |
+| [Drone footage](docs/drone/README.md) | Can it stay on one person from a moving camera? |
 | [30 fps deadlines](docs/sched/deadline/README.md) | What fixes late masks, and where does motion rescue help? |
 | [Motion forecasting](docs/sched/forecast/README.md) | Can a model predict a speed increase before it happens? |
 | [Default validation](docs/validation/README.md) | What survives a controlled rerun with the fixes? |

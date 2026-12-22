@@ -48,6 +48,14 @@ from .lean import roi_box
 _K5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
 
 
+_UNIT = np.arange(256, dtype=np.float32) / 255
+
+
+def _unit(gray):
+    """uint8 -> float32 in [0, 1]: identical to astype(np.float32) / 255 in one pass."""
+    return cv2.LUT(gray, _UNIT)
+
+
 def guided_filter(
     guide: np.ndarray, p: np.ndarray, r: int = 4, eps: float = 1e-3, s: int = 1
 ) -> np.ndarray:
@@ -89,8 +97,9 @@ def _fast_guided_filter(guide, p, r, eps, s):
 class Dis:
     """DIS on a crop pair, at `scale`, optional variational refinement override and OpenCL."""
 
-    def __init__(self, preset="ultrafast", scale=1.0, vr=None, ocl=False):
-        self.scale, self.ocl = scale, ocl
+    def __init__(self, preset="ultrafast", scale=1.0, vr=None, ocl=False, half_above=None):
+        """half_above: crops of more than this many pixels use half of `scale`."""
+        self.scale, self.ocl, self.half_above = scale, ocl, half_above
         self._dis = cv2.DISOpticalFlow_create(PRESETS[preset])
         self._finest_scale = self._dis.getFinestScale()
         if vr is not None:
@@ -99,6 +108,8 @@ class Dis:
     def __call__(self, dst, src):
         h, w = dst.shape
         s = self.scale
+        if self.half_above is not None and h * w > self.half_above:
+            s /= 2
         if s != 1:
             sw, sh = max(16, int(round(w * s))), max(16, int(round(h * s)))
             dst = cv2.resize(dst, (sw, sh), interpolation=cv2.INTER_AREA)
@@ -208,11 +219,14 @@ class EffChained:
     name: str = "eff"
     retry_empty: bool = False
     snap_scale: int = 1  # >1: fast guided filter at 1/snap_scale resolution (guided_filter s)
+    half_above: int | None = None  # half-resolution flow for crops of more pixels than this
     # trace=True keeps the last warp step's intermediates in `last_step` (box, flow, pre-snap
     # crop, ...) for keyframe-scheduling features (schedule.py). It never changes outputs.
     trace: bool = field(default=False, repr=False)
     last_step: dict | None = field(default=None, repr=False)
+    margin: tuple = (0.15, 16)  # border around the mask box: share of its sides + pixels
     _grid: tuple = field(default=None, repr=False)
+    _grid2: np.ndarray = field(default=None, repr=False)
     _tmodel: object = field(default=None, repr=False)
 
     def _learned(self, shape):
@@ -229,6 +243,9 @@ class EffChained:
         self.trace = True
         return ChainFeatures(shape), self._tmodel
 
+    def make_flow(self):
+        return Dis(self.preset, self.scale, self.vr, self.ocl, self.half_above)
+
     @property
     def params(self):
         return {"N": self.n, "label": self.label or self.auto_label()}
@@ -243,6 +260,8 @@ class EffChained:
             s += f" r={self.snap_r}"
         if self.snap is not None and self.snap_scale != 1:
             s += f" fast/{self.snap_scale}"
+        if self.half_above is not None:
+            s += f" half>{self.half_above}"
         if self.snap_key:
             s += " snapkey"
         if self.fb:
@@ -260,6 +279,7 @@ class EffChained:
     def _grids(self, h, w):
         if self._grid is None or self._grid[0].shape != (h, w):
             self._grid = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+            self._grid2 = np.dstack(self._grid)
         return self._grid
 
     # ------------------------------------------------------------------ one warp step
@@ -270,7 +290,7 @@ class EffChained:
         st = {"fb_err": np.nan, "resid": np.nan, "motion": 0.0}
         self.last_step = None
         if self.roi:
-            box = roi_box(soft > 0.5, 0.15, 16)
+            box = roi_box(soft > 0.5, *self.margin)
             if box is None:
                 return np.zeros_like(soft), st
             if H is not None:  # the box lives on the anchor: move its corners to the current frame
@@ -315,18 +335,20 @@ class EffChained:
             den = cv2.blur(c, k) + 1e-3
             fs = np.dstack([cv2.blur(c * f[..., 0], k) / den, cv2.blur(c * f[..., 1], k) / den])
             f = c[..., None] * f + (1 - c[..., None]) * fs
-        mx, my = cx + f[..., 0], cy + f[..., 1]
-        if H is not None:
-            mx, my = _apply_h(Hi, mx, my)
-            mx, my = mx.astype(np.float32), my.astype(np.float32)
+        if H is None:  # one interleaved map: same sums, no strided copies
+            at, mx, my = cv2.add(self._grid2[y0:y1, x0:x1], f), None, None
+        else:
+            mx, my = _apply_h(Hi, cx + f[..., 0], cy + f[..., 1])
+            at, my = mx.astype(np.float32), my.astype(np.float32)
+            mx = at
         crop = cv2.remap(
-            soft, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0
+            soft, at, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0
         )
+        if mx is None and (self.trace or self.trigger == "resid"):
+            mx, my = at[..., 0], at[..., 1]
         pre = crop
         if self.snap is not None:
-            crop = guided_filter(
-                cur.astype(np.float32) / 255, crop, self.snap_r, self.snap, self.snap_scale
-            )
+            crop = guided_filter(_unit(cur), crop, self.snap_r, self.snap, self.snap_scale)
         if self.trace:
             self.last_step = {
                 "box": box,
@@ -352,18 +374,18 @@ class EffChained:
                     st["resid"] = float(np.abs(pw.astype(np.int16) - cur)[band].mean())
         if self.trigger == "motion" and m.any():
             st["motion"] = float(np.hypot(f[..., 0], f[..., 1])[m].mean())
-        out = np.zeros_like(soft)
+        out = np.zeros(soft.shape, soft.dtype)
         out[y0:y1, x0:x1] = crop
         return out, st
 
     def _snap_full(self, soft, g):
-        box = roi_box(soft > 0.5, 0.15, 16)
+        box = roi_box(soft > 0.5, *self.margin)
         if box is None:
             return soft
         y0, y1, x0, x1 = box
-        out = np.zeros_like(soft)
+        out = np.zeros(soft.shape, soft.dtype)
         out[y0:y1, x0:x1] = guided_filter(
-            g[y0:y1, x0:x1].astype(np.float32) / 255,
+            _unit(g[y0:y1, x0:x1]),
             soft[y0:y1, x0:x1],
             self.snap_r,
             self.snap,
@@ -372,7 +394,7 @@ class EffChained:
         return out
 
     def _moved(self, soft, g, anchor_g):
-        box = roi_box(soft > 0.5, 0.15, 16)
+        box = roi_box(soft > 0.5, *self.margin)
         if box is None:
             return 0.0
         y0, y1, x0, x1 = box
@@ -382,7 +404,7 @@ class EffChained:
 
     # ------------------------------------------------------------------ strategy loop
     def run(self, oracle):
-        self.flow = Dis(self.preset, self.scale, self.vr, self.ocl)
+        self.flow = self.make_flow()
         if self.refiner_path and self.refiner is None:
             from .refiner_lite import RefinerLite
 
@@ -413,7 +435,7 @@ class EffChained:
                 if self.ego == "gyro":
                     H = homs[t] @ H_acc
                 elif self.ego == "klt":
-                    box = roi_box(soft > 0.5, 0.15, 16)
+                    box = roi_box(soft > 0.5, *self.margin)
                     H = klt_homography(prev_g, g, box) @ H_acc
                 if (
                     self.gate is not None
@@ -492,7 +514,7 @@ class EffPipeline:
 
     def __init__(self, heavy, cfg: EffChained, refiner=None):
         self.heavy, self.cfg, self.refiner = heavy, cfg, refiner
-        cfg.flow = Dis(cfg.preset, cfg.scale, cfg.vr, cfg.ocl)
+        cfg.flow = cfg.make_flow()
         self.reset()
 
     def reset(self):

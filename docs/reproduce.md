@@ -68,6 +68,8 @@ keyframe_lab/
   thumbnail.py    Pre-warp scheduling from recent low-resolution images
   refresh.py      Synchronous refresh and causal background detection
   motion_rescue.py Foreground tracking and translation-compensated DIS
+  follow.py       Follow one person: zoomed detections, identity, search (docs/drone)
+  uav123.py       UAV123 people clips and the tuning / held-out split
   evaluate.py     per-frame IoU vs pseudo-GT and DAVIS GT, cost model
 scripts/
   cache_davis.py      cache heavy + tiny masks for every DAVIS sequence
@@ -81,6 +83,8 @@ scripts/
   sched_*.py          Scheduler tables, training, plots and live comparisons
   deadline_*.py       Pre-warp policies, latency traces and grouped metrics
   forecast_motion.py  Offline two-frame speed increase prediction
+  fast_upsample.py    Graph changes behind export_onnx.py --npu-lean (docs/compute)
+  follow_uav123.py, follow_zoom_check.py   Drone footage: closed loop, detection only
   stage4.py           Stage 4: build data, train refiner + trigger, evaluate on DAVIS val
   plot_stage4.py      Stage 4 charts + trigger-vs-every-N headline
   failures.py         Stage 4 failure breakdown + soccer ball
