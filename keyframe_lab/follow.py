@@ -10,8 +10,8 @@ The Keyframe idea (detect on some frames, carry the result in between) for a dro
 - **Moving camera.** Camera motion (a gyro homography, or estimated from the background) is
   removed before the optical flow and from the target's own velocity.
 - **Contact.** Two people who touch are often detected as one. While someone else is that
-  close, or the detection suddenly grows, the target's size and colors are not updated and
-  the detector runs on every frame, so the two can be told apart when they separate.
+  close, the target's colors are not updated, its size only slowly, a suddenly larger box
+  is ignored, and the detector runs on every frame, so the two can be told apart later.
 - **Lost targets.** After a missed detection the next frame detects again in a wider crop.
   After `max_miss` misses in a row the target is reported lost and one call per frame
   searches: where the person can have walked to by now, then the whole frame and parts of it.
