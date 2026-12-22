@@ -13,6 +13,10 @@
     # NPU-safe INT8 (per-channel, attention + proto upsample in float): weights/*_int8_npu.onnx
     python scripts/export_onnx.py --models m --imgsz 384 640 --quantize --npu --calib data/DAVIS/JPEGImages/480p/dance-twirl
 
+    # The same network with less CPU work per call (scripts/fast_upsample.py): the mask upsampling
+    # runs on the NPU, and boxes are decoded only for candidates: weights/*_int8_npu_lean.onnx
+    python scripts/export_onnx.py --models m --imgsz 288 512 --quantize --npu-lean --calib data/DAVIS/JPEGImages/480p/dance-twirl
+
 Outputs go to --out (default weights/): yolo11x-seg.onnx, yolo11x-seg_384x640.onnx,
 yolo11x-seg_int8.onnx, ... Export needs ultralytics + torch (any env). Quantization uses AMD
 Quark (XINT8, power-of-two scales, the Ryzen AI default for CNNs) when it is importable,
@@ -29,7 +33,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 
 def export(size: str, imgsz: list[int], out: Path, opset: int) -> Path:
@@ -191,6 +195,33 @@ def quantize(
     return dst
 
 
+def quantize_npu_lean(fp32: Path, calib_src: str, n: int) -> Path:
+    """NPU-safe INT8 with the mask upsampling on the NPU and no box decoding in the graph. The
+    upsampling is rewritten in floating point, where that is exact, so the only new rounding is
+    INT8 on that one layer (per channel)."""
+    import tempfile
+
+    import onnx
+
+    from fast_upsample import cut_decode, rewrite
+
+    model = onnx.load(str(fp32))
+    if not rewrite(model):
+        raise SystemExit(f"{fp32}: no proto upsample to rewrite")
+    onnx.checker.check_model(model)
+    keep = tuple(p for p in npu_float_prefixes(fp32) if "/proto/upsample/" not in p)
+    dst = fp32.with_name(fp32.stem + "_int8_npu_lean.onnx")
+    with tempfile.TemporaryDirectory() as tmp:
+        ps = Path(tmp) / f"{fp32.stem}.onnx"
+        onnx.save(model, str(ps))
+        model = onnx.load(str(quantize(ps, calib_src, n, keep, "_npu", per_channel=True)))
+        cut_decode(model)
+        onnx.checker.check_model(model)
+        onnx.save(model, str(dst))
+    print("wrote", dst)
+    return dst
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--models", nargs="+", default=["x", "l", "m"], help="YOLO11 sizes: n s m l x")
@@ -212,15 +243,34 @@ def main():
         help="NPU-safe INT8 (writes *_int8_npu.onnx): per-channel weights, and the attention block and "
         "proto upsample kept in float (see npu_float_prefixes). Plain INT8 loses accuracy on the NPU",
     )
+    p.add_argument(
+        "--npu-lean",
+        action="store_true",
+        help="like --npu, but the proto upsample is rewritten as Conv + DepthToSpace, which the NPU "
+        "runs correctly in INT8, and the box decoding is left to keyframe_lab.ort_seg "
+        "(writes *_int8_npu_lean.onnx)",
+    )
+    p.add_argument(
+        "--reuse", action="store_true", help="quantize the FP32 ONNX files already in --out"
+    )
     a = p.parse_args()
+    if a.npu and a.npu_lean:
+        p.error("choose --npu or --npu-lean")
     if a.quantize and not a.calib:
         p.error("--quantize needs --calib")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     for s in a.models:
-        f = export(s, a.imgsz, out, a.opset)
+        if a.reuse:
+            hw = a.imgsz * 2 if len(a.imgsz) == 1 else a.imgsz
+            suffix = "" if hw == [640, 640] else f"_{hw[0]}x{hw[1]}"
+            f = out / f"yolo11{s}-seg{suffix}.onnx"
+        else:
+            f = export(s, a.imgsz, out, a.opset)
         if a.quantize:
-            if a.npu:
+            if a.npu_lean:
+                quantize_npu_lean(f, a.calib, a.calib_n)
+            elif a.npu:
                 quantize(f, a.calib, a.calib_n, npu_float_prefixes(f), "_npu", per_channel=True)
             else:
                 quantize(f, a.calib, a.calib_n)

@@ -156,6 +156,8 @@ def build(spec, threads):
             snap_r=spec.get("snap_r", 8),
             snap_key=spec.get("snap_key", False),
             snap_scale=spec.get("snap_scale", 1),
+            half_above=spec.get("half_above"),
+            margin=tuple(spec.get("margin", (0.15, 16))),
             gate=spec.get("gate"),
             retry_empty=spec.get("retry_empty", False),
             trigger=spec.get("trigger"),
@@ -171,7 +173,9 @@ def build(spec, threads):
             if spec.get("refiner_device", "cpu") != "cpu":
                 from keyframe_lab.ort_seg import make_session
 
-                ref._ort = make_session(spec["refiner_onnx"], spec["refiner_device"])
+                ref._ort = make_session(
+                    spec["refiner_onnx"], spec["refiner_device"], spec.get("refiner_threads")
+                )
         if mode == "refresh":
             from keyframe_lab.refresh import RefreshPipeline
             from keyframe_lab.thumbnail import ThumbnailPolicy
@@ -252,7 +256,7 @@ def main():
     if a.threads:
         import cv2
 
-        cv2.setNumThreads(a.threads)
+        cv2.setNumThreads(spec.get("cv_threads", a.threads))
     seqs = a.seqs
     if not seqs:
         import csv
