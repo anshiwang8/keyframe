@@ -115,6 +115,10 @@ legacy X1 backend (falls back to the CPU), BF16 (didn't finish compiling in 25 m
 AMD's Quark quantizer needs a C++ compiler to build its custom ops, which this laptop
 doesn't have, so the INT8 model is ONNX Runtime's QDQ.
 
+**Later:** the upsample can run on the NPU after all. Rewritten as a 1×1 convolution and a
+pixel shuffle, it is the same function without the operator that fails, and a YOLO11m call
+needs far less CPU time. See the [compute study](../compute/README.md).
+
 ## Reproduce
 
 In the NPU venv (setup: [laptop.md, 2b](../laptop.md#2b-npu-windows-ml-no-ryzen-ai-installer-needed)):

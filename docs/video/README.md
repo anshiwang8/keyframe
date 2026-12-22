@@ -1,5 +1,20 @@
 # Rendering the videos
 
+## Against both YOLO models
+
+![YOLO11n, YOLO11m and Keyframe on motocross-jump](compute.gif)
+
+| Video | DAVIS clips | Scores and calls |
+|---|---|---|
+| [Part 1 · MP4](compute.mp4) | `motocross-jump`, `paragliding-launch`, `bike-packing`, `parkour` | [JSON](compute.json) |
+| [Part 2 · MP4](compute-more.mp4) | `horsejump-high`, `lab-coat`, `loading`, `shooting` | [JSON](compute-more.json) |
+
+YOLO11n and YOLO11m run on every frame. Keyframe is the *balanced* setting of the
+[compute study](../compute/README.md): YOLO11m on every third frame. All eight
+validation clips are shown. Per-frame IoU, detector calls and retries are
+identical to the [first benchmark pass](../compute/all36/round1.jsonl) on all 24
+clip panels.
+
 ## Deadline comparison: all eight validation clips
 
 ![Detector and mask comparison on motocross-jump](deadline.gif)
@@ -58,6 +73,22 @@ The animations play at half the original 24 fps.
   person clips and has no associated power measurement.
 
 ## Commands
+
+### Compute videos
+
+Export and cache the lean models first ([compute study](../compute/README.md#reproduce)):
+
+```powershell
+$env:PYTHONPATH='.'
+$py = '.venv-npu\Scripts\python.exe'
+$clips = 'motocross-jump','paragliding-launch','bike-packing','parkour'
+$more = 'horsejump-high','lab-coat','loading','shooting'
+$models = 'weights/yolo11n-seg_384x640_int8_npu_lean.onnx','weights/yolo11m-seg_288x512_int8_npu_lean.onnx'
+& $py scripts/cache_ort.py data/DAVIS $models --device npu --threads 1 --seqs ($clips + $more)
+& $py scripts/render_video.py --preset compute --npu-refiner --seq $clips --out docs/video/compute.mp4 --panel-width 440 `
+    --gif docs/video/compute.gif --gif-seqs motocross-jump --gif-width 864 --gif-fps 12 --gif-colors 80
+& $py scripts/render_video.py --preset compute --npu-refiner --seq $more --out docs/video/compute-more.mp4 --panel-width 440
+```
 
 ### Deadline videos
 

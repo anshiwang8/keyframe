@@ -6,6 +6,8 @@ per-frame trace; finished clips are skipped, so an interrupted run can be resume
 
     $env:PYTHONPATH='.'
     python scripts/follow_uav123.py run zoom3 full1 --part dev --weights .../yolo11m-seg_288x512_int8_npu.onnx
+    python scripts/follow_uav123.py run full1 --tag @n --part dev --weights .../yolo11n-seg_384x640_int8_npu.onnx
+    python scripts/follow_uav123.py time zoom3@M.onnx full1@N.onnx --part dev      # CPU and wall time
     python scripts/follow_uav123.py report --part dev
 
 Report columns, averaged over clips (each clip counts once):
@@ -71,6 +73,63 @@ def run_clip(seg, cfg, clip, count=None):
     return {k: list(v) for k, v in zip(keys, cols)}, ms
 
 
+def time_clips(a):
+    """CPU and wall time per frame. Frames are decoded in blocks outside the timed span; the
+    configurations take turns block by block, so background load hits all of them alike."""
+    from keyframe_lab.ort_seg import OrtSegmenter
+
+    cv2.setNumThreads(a.threads)
+    chosen = split(clips(a.root))[a.part == "test"]
+    chosen = [c for c in chosen if not a.clips or c.name in a.clips]
+    segs, runs = {}, []
+    for item in a.configs:  # config or config@weights
+        name, _, weights = item.partition("@")
+        weights = weights or a.weights
+        if weights not in segs:
+            segs[weights] = OrtSegmenter(
+                weights, a.device, threads=a.threads, cache_dir=a.cache_dir
+            )
+        runs.append((item, parse(name), segs[weights]))
+    cpu = {k: 0.0 for k, *_ in runs}
+    wall = {k: [] for k, *_ in runs}
+    calls = {k: 0 for k, *_ in runs}
+    count = 0
+    for clip in chosen:
+        gt, n = clip.boxes(), min(a.frames or 240, len(clip))
+        live = {k: Follower(seg, cfg) for k, cfg, seg in runs}
+        for b in range(0, n, 60):
+            block = [cv2.imread(str(clip.path(i))) for i in range(b, min(b + 60, n))]
+            for k, *_ in runs if (b // 60) % 2 else runs[::-1]:
+                f, skip = live[k], b == 0
+                if skip:
+                    f.start(block[0], gt[0])
+                c0 = time.process_time()
+                for frame in block[skip:]:
+                    out = f.step(frame)
+                    wall[k].append(out.ms)
+                    calls[k] += out.called
+                cpu[k] += time.process_time() - c0
+            count += len(block) - (b == 0)
+    a.out.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for k, *_ in runs:
+        row = dict(
+            config=k,
+            part=a.part,
+            clips=len(chosen),
+            frames=count,
+            threads=a.threads,
+            calls_per_frame=round(calls[k] / count, 4),
+            cpu_ms=round(cpu[k] * 1e3 / count, 2),
+            wall_ms=round(float(np.mean(wall[k])), 2),
+            wall_p95=round(float(np.percentile(wall[k], 95)), 2),
+        )
+        rows.append(row)
+        print(row, flush=True)
+    with (a.out / f"timing_{a.part}.jsonl").open("a") as fh:
+        fh.writelines(json.dumps(r) + "\n" for r in rows)
+
+
 def run(a):
     from keyframe_lab.ort_seg import OrtSegmenter
 
@@ -80,7 +139,7 @@ def run(a):
         chosen = [c for c in chosen if c.name in a.clips]
     seg = OrtSegmenter(a.weights, a.device, threads=4, cache_dir=a.cache_dir)
     for name in a.configs:
-        cfg, path = parse(name), a.out / a.part / f"{name}.jsonl"
+        cfg, path = parse(name), a.out / a.part / f"{name}{a.tag}.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
         done = set()
         if path.exists():
@@ -100,7 +159,7 @@ def run(a):
             with path.open("a") as fh:
                 fh.write(json.dumps(row) + "\n")
         print(f"{name}: {(time.time() - t0) / 60:.1f} min", flush=True)
-        print(line(name, load(path)), flush=True)
+        print(line(name + a.tag, load(path)), flush=True)
 
 
 def load(path):
@@ -177,7 +236,9 @@ def report(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("action", choices=("run", "report"))
+    p.add_argument("action", choices=("run", "time", "report"))
+    p.add_argument("--threads", type=int, default=1, help="OpenCV and ORT threads for `time`")
+    p.add_argument("--tag", default="", help="appended to the result file name, e.g. @n")
     p.add_argument("configs", nargs="*")
     p.add_argument("--part", choices=("dev", "test"), default="dev")
     p.add_argument("--root", default="data/UAV123")
@@ -189,7 +250,7 @@ def main():
     p.add_argument("--base", default="full1")
     p.add_argument("--out", type=Path, default=Path("runs/follow"))
     a = p.parse_args()
-    run(a) if a.action == "run" else report(a)
+    {"run": run, "time": time_clips, "report": report}[a.action](a)
 
 
 if __name__ == "__main__":
