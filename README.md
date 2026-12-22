@@ -268,7 +268,11 @@ for each ONNX file can take several minutes to compile. Subsequent runs reuse
 ```powershell
 .venv\Scripts\ruff.exe format --check keyframe_lab scripts tests
 .venv\Scripts\ruff.exe check keyframe_lab scripts tests
+python scripts/check_repo.py   # Markdown links resolve; no data, runs or weights; files <= 10 MB
 ```
+
+GitHub Actions runs these checks and the offline tests on every pull request
+and on `main` ([workflow](.github/workflows/lint.yml)).
 
 ## Usage
 
