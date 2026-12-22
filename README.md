@@ -13,8 +13,9 @@ frame, moves the mask with optical flow and refines its edges in between.
 
 One AMD Ryzen AI laptop on AC power with the display off, NPU inference, and the
 same optimizations for every row.
-YOLO11n still has the lower worst-case latency (p95 20.5 ms against 28 ms), the
-validation set is small, and energy was not measured here.
+YOLO11n still has the lower tail latency (p95 20.5 ms against 28 ms). The
+validation set is small, the balanced setting's 8% CPU lead is provisional, and
+energy was not measured here.
 [Method, uncertainty and reproduction](docs/compute/README.md)
 
 [Results](#results) · [Drone footage](docs/drone/README.md) · [Videos](docs/video/README.md) · [Method](#method) · [Setup](#installation) · [Reproduce](#reproducing-the-results)
@@ -34,10 +35,12 @@ real-time playback.
 
 Given only a person's position in the first frame of real drone footage,
 Keyframe stayed on them for **95%** of the time on 31 held-out clips. YOLO11n on
-every frame managed 80%, and YOLO11m on every frame 89%. Keyframe used 25% less
-CPU time than YOLO11n. It points the detector at a crop around the person, so
-someone far away is not shrunk to a few pixels. This is an offline test, not a
-flight. [Results and failures](docs/drone/README.md)
+every whole frame managed 80% and used more CPU time. Most of that accuracy
+comes from pointing the detector at a crop around the person, so someone far
+away is not shrunk to a few pixels. With the same zoom on every frame, YOLO11n
+reached 93% and YOLO11m 97%; Keyframe needed 26% and 39% less CPU time than
+those. This is an offline test, not a flight.
+[Results and failures](docs/drone/README.md)
 
 ### How often does the mask arrive late?
 

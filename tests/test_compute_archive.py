@@ -70,6 +70,8 @@ def test_drone_table_matches_the_per_clip_results():
         "full1": (89.3, 7.7, 1.00),
         "full3": (87.9, 8.9, 0.48),
         "zoom3 (YOLO11n)": (91.4, 5.3, 0.48),
+        "zoom1 (YOLO11n)": (92.9, 2.6, 1.00),
+        "zoom1": (96.7, 1.3, 1.00),
         "zoom6": (93.6, 3.6, 0.34),
         "zoom3": (95.2, 2.5, 0.46),
     }
