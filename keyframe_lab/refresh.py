@@ -39,7 +39,7 @@ from concurrent.futures import wait as wait_for
 import cv2
 import numpy as np
 
-from .eff import Dis, _Keyframes
+from .eff import _Keyframes
 
 
 class RefreshPipeline:
@@ -111,7 +111,7 @@ class RefreshPipeline:
         here, or of this frame's synchronous call), lag (frames between a call and the frame
         its result was adopted on; 0 if none was adopted)."""
         cfg, policy = self.cfg, self.policy
-        cfg.flow = Dis(cfg.preset, cfg.scale, cfg.vr, cfg.ocl)
+        cfg.flow = cfg.make_flow()
         policy.reset()
         keys = _Keyframes(cfg.n, cfg.retry_empty)
         soft = anchor = None

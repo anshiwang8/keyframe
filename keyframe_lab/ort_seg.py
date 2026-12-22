@@ -42,6 +42,23 @@ class OrtSegResult(SegResult):
     post_ms: float = 0.0
 
 
+@dataclass
+class Instance:
+    """One detected object in frame pixels. `mask` covers only the integer rectangle whose
+    top-left corner is `origin` (x, y); `box` is the detector's float box (x0, y0, x1, y1)."""
+
+    box: tuple[float, float, float, float]
+    score: float
+    mask: np.ndarray
+    origin: tuple[int, int]
+
+    def paint(self, out: np.ndarray) -> None:
+        """OR this instance into a full-frame bool mask."""
+        x, y = self.origin
+        h, w = self.mask.shape
+        out[y : y + h, x : x + w] |= self.mask
+
+
 def is_quantized(path: str) -> bool:
     import onnx
 
@@ -140,7 +157,7 @@ def letterbox(frame: np.ndarray, hw: tuple[int, int]):
     return x, r, (left, top)
 
 
-def person_mask(
+def decode_instances(
     out0: np.ndarray,
     protos: np.ndarray,
     frame_hw,
@@ -150,10 +167,10 @@ def person_mask(
     cls: int,
     conf: float = 0.25,
     iou_thr: float = 0.7,
-) -> np.ndarray:
+) -> list[Instance]:
     """out0: (1, 4+nc+nm, N) raw head output (cx, cy, w, h in input pixels, class scores,
-    mask coefficients). protos: (1, nm, mh, mw). Returns the union of all kept instances of
-    `cls` as a bool mask of size frame_hw."""
+    mask coefficients). protos: (1, nm, mh, mw). Returns the kept instances of `cls` in
+    pixels of the frame_hw image, best score first."""
     h0, w0 = frame_hw
     nm, mh, mw = protos.shape[1:]
     p = out0[0]
@@ -161,7 +178,7 @@ def person_mask(
     scores = p[4 + cls]
     keep = scores > conf
     if not keep.any():
-        return np.zeros((h0, w0), bool)
+        return []
     boxes = p[:4, keep].T  # cx cy w h
     sc = scores[keep]
     coef = p[4 + nc :, keep].T  # (K, nm)
@@ -169,22 +186,22 @@ def person_mask(
     best = p[4 : 4 + nc, keep].argmax(0) == cls
     boxes, sc, coef = boxes[best], sc[best], coef[best]
     if not len(sc):
-        return np.zeros((h0, w0), bool)
+        return []
     xywh = np.c_[
         boxes[:, 0] - boxes[:, 2] / 2, boxes[:, 1] - boxes[:, 3] / 2, boxes[:, 2], boxes[:, 3]
     ]
     idx = np.array(cv2.dnn.NMSBoxes(xywh.tolist(), sc.tolist(), conf, iou_thr), dtype=int).reshape(
         -1
     )
-    xywh, coef = xywh[idx], coef[idx]
+    xywh, coef, sc = xywh[idx], coef[idx], sc[idx]
     logits = (coef @ protos[0].reshape(nm, -1)).reshape(-1, mh, mw)  # (K, mh, mw), >0 = inside
     # Decode each instance at frame resolution inside its own box only (Ultralytics'
     # retina_masks path: upsample, then crop to the box in frame pixels). Cropping on the
     # 4x-coarser proto grid instead shaves small people's edges and costs ~5 IoU points.
     sx, sy = mw / in_hw[1], mh / in_hw[0]
     left, top = pad
-    out = np.zeros((h0, w0), bool)
-    for lg, (x, y, w, h) in zip(logits, xywh):
+    out = []
+    for lg, (x, y, w, h), score in zip(logits, xywh, sc):
         fx0, fy0 = (x - left) / r, (y - top) / r  # box in frame pixels
         fx1, fy1 = (x + w - left) / r, (y + h - top) / r
         X0, Y0 = max(int(np.floor(fx0)), 0), max(int(np.floor(fy0)), 0)
@@ -210,7 +227,50 @@ def person_mask(
         inside = (
             (roi > 0) & ((xs >= fx0) & (xs < fx1))[None, :] & ((ys >= fy0) & (ys < fy1))[:, None]
         )
-        out[Y0:Y1, X0:X1] |= inside
+        out.append(Instance((fx0, fy0, fx1, fy1), float(score), inside, (X0, Y0)))
+    return out
+
+
+def sparse_head(dist, logits, coef, in_hw, cls: int, conf: float) -> np.ndarray:
+    """Finish the detection head only where it matters. A model exported with
+    `scripts/fast_upsample.cut_decode` returns the raw box distributions (1, 64, N), class
+    logits (1, nc, N) and mask coefficients (1, nm, N). This decodes the few candidates whose
+    score for `cls` exceeds `conf` and returns them in the layout of the usual output,
+    (1, 4 + nc + nm, K), so the rest of the pipeline is shared."""
+    keep = np.flatnonzero(logits[0, cls] > np.log(conf / (1 - conf)))
+    d = dist[0][:, keep].reshape(4, 16, -1)
+    e = np.exp(d - d.max(1, keepdims=True))
+    side = (e * np.arange(16, dtype=np.float32)[None, :, None]).sum(1) / e.sum(1)  # l, t, r, b
+    level = keep.copy()
+    x, y, stride = (np.zeros(len(keep), np.float32) for _ in range(3))
+    todo = np.ones(len(keep), bool)
+    for s in (8, 16, 32):  # anchors of the three levels follow each other, row by row
+        w, n = in_hw[1] // s, (in_hw[0] // s) * (in_hw[1] // s)
+        here = todo & (level < n)
+        x[here], y[here], stride[here] = level[here] % w + 0.5, level[here] // w + 0.5, s
+        todo &= ~here
+        level = level - n
+    x0, y0, x1, y1 = x - side[0], y - side[1], x + side[2], y + side[3]
+    box = np.stack([(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0]) * stride
+    score = 1 / (1 + np.exp(-logits[0][:, keep]))
+    return np.concatenate([box, score, coef[0][:, keep]])[None].astype(np.float32)
+
+
+def person_mask(
+    out0: np.ndarray,
+    protos: np.ndarray,
+    frame_hw,
+    in_hw,
+    r,
+    pad,
+    cls: int,
+    conf: float = 0.25,
+    iou_thr: float = 0.7,
+) -> np.ndarray:
+    """The union of all kept instances of `cls` as a bool mask of size frame_hw."""
+    out = np.zeros(tuple(frame_hw), bool)
+    for inst in decode_instances(out0, protos, frame_hw, in_hw, r, pad, cls, conf, iou_thr):
+        inst.paint(out)
     return out
 
 
@@ -239,6 +299,14 @@ class OrtSegmenter:
         if not all(isinstance(d, int) and d > 0 for d in inp.shape[2:]):
             raise ValueError(f"{path}: dynamic input shape {inp.shape}; export with a fixed imgsz")
 
+    def _infer(self, x, conf):
+        """Run the model. Returns (out0, protos) as `decode_instances` expects them."""
+        out = self.sess.run(None, {self.input_name: x})
+        if len(out) == 4:  # the decode tail was cut from the graph
+            dist, logits, coef, protos = out
+            return sparse_head(dist, logits, coef, self.in_hw, self.cls, conf), protos
+        return out[0], out[1]
+
     def warmup(self, frame: np.ndarray, n: int = 3) -> None:
         for _ in range(n):
             self(frame)
@@ -247,10 +315,36 @@ class OrtSegmenter:
         t0 = time.perf_counter()
         x, r, pad = letterbox(frame, self.in_hw)
         t1 = time.perf_counter()
-        out0, protos = self.sess.run(None, {self.input_name: x})[:2]
+        out0, protos = self._infer(x, self.conf)
         t2 = time.perf_counter()
         mask = person_mask(out0, protos, frame.shape[:2], self.in_hw, r, pad, self.cls, self.conf)
         t3 = time.perf_counter()
         return OrtSegResult(
             mask, (t3 - t0) * 1e3, (t1 - t0) * 1e3, (t2 - t1) * 1e3, (t3 - t2) * 1e3
         )
+
+    def instances(self, frame: np.ndarray, region=None, conf: float | None = None):
+        """Separate detections, in pixels of the whole frame. `region` (x0, y0, x1, y1; ints
+        inside the frame) runs the model on that crop only, so a small, distant person fills
+        more of the fixed-size input for the same inference cost."""
+        x0, y0, x1, y1 = region or (0, 0, frame.shape[1], frame.shape[0])
+        if not (0 <= x0 < x1 <= frame.shape[1] and 0 <= y0 < y1 <= frame.shape[0]):
+            raise ValueError(f"region {region} is outside the {frame.shape[:2]} frame")
+        crop = frame[y0:y1, x0:x1]
+        x, r, pad = letterbox(crop, self.in_hw)
+        conf = self.conf if conf is None else conf
+        out0, protos = self._infer(x, conf)
+        found = decode_instances(
+            out0,
+            protos,
+            crop.shape[:2],
+            self.in_hw,
+            r,
+            pad,
+            self.cls,
+            conf,
+        )
+        for i in found:
+            i.box = (i.box[0] + x0, i.box[1] + y0, i.box[2] + x0, i.box[3] + y0)
+            i.origin = (i.origin[0] + x0, i.origin[1] + y0)
+        return found
