@@ -138,7 +138,10 @@ class RefinerLite:
         out = soft.copy()
         c = out[y0:y1, x0:x1]
         nz = d != 0
-        c[nz] = 1 / (1 + np.exp(-(logit(c[nz]) + d[nz])))
+        # sigmoid(logit(p) + d) without the logarithm
+        p = np.clip(c[nz], EPS, 1 - EPS)
+        odds = p * np.exp(d[nz])
+        c[nz] = odds / (1 - p + odds)
         return out
 
     def timed(self, frame, soft):

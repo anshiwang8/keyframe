@@ -147,6 +147,14 @@ DEADLINE_PANELS = [
     "deadline config=early_rescue cache=yolo11m-seg_288x512_int8_npu@npu "
     "label='Anticipate + rescue'",
 ]
+# The compute study (docs/compute): lean exports of both detectors and "Keyframe balanced".
+COMPUTE_PANELS = [
+    "heavy cache=yolo11n-seg_384x640_int8_npu_lean@npu label='YOLO11n every frame' short=YOLO11n",
+    "heavy cache=yolo11m-seg_288x512_int8_npu_lean@npu label='YOLO11m every frame' short=YOLO11m",
+    "keyframe_lab.eff:EffChained n=3 snap=0.001 snap_r=8 snap_key=True retry_empty=True "
+    "snap_scale=4 margin=(0.08,8) refiner_path=models/refiner_lite_m288snap.onnx "
+    "cache=yolo11m-seg_288x512_int8_npu_lean@npu label='Keyframe balanced' short=Keyframe",
+]
 DEADLINE_NOTE = "White outline = DAVIS label   ·   Both keyframe methods use fast snap"
 # Stage 5 cloud CPU setup (the README video before Stage 6).
 CPU_PANELS = [
@@ -676,9 +684,10 @@ def main():
     ap.add_argument(
         "--preset",
         default="npu",
-        choices=["npu", "cpu", "deadline"],
+        choices=["npu", "cpu", "deadline", "compute"],
         help="default panels, bench and footer: npu = validated laptop config, "
-        "cpu = Stage 5 cloud CPU, deadline = the deadline-study panels (docs/sched/deadline)",
+        "cpu = Stage 5 cloud CPU, deadline = the deadline-study panels (docs/sched/deadline), "
+        "compute = YOLO11n, YOLO11m and Keyframe balanced (docs/compute)",
     )
     ap.add_argument(
         "--npu-refiner",
@@ -727,7 +736,7 @@ def panel_summary(p, *, deadline=False):
 
 def render(a, tmp):
     npu = a.preset == "npu"
-    deadline = a.preset == "deadline" and not a.panel
+    deadline = a.preset in ("deadline", "compute") and not a.panel
     compare = (npu and not a.panel) or deadline
     compose_frame = comparison if compare else compose
     refiner = None
@@ -742,7 +751,7 @@ def render(a, tmp):
         if refiner._ort.get_providers()[0] != "VitisAIExecutionProvider":
             raise RuntimeError(refiner._ort.get_providers())
     a.bench = a.bench or ("docs/video/bench_laptop.json" if npu else "docs/bench/bench.json")
-    notes = {"npu": NPU_NOTE, "deadline": DEADLINE_NOTE, "cpu": CPU_NOTE}
+    notes = {"npu": NPU_NOTE, "deadline": DEADLINE_NOTE, "cpu": CPU_NOTE, "compute": NPU_NOTE}
     a.note = a.note or notes[a.preset]
     if compare and not a.npu_refiner:
         a.note += "   ·   FP32 refiner preview"
@@ -754,7 +763,12 @@ def render(a, tmp):
             bench["heavy_ms"], bench["tiny_ms"], 0.0, bench["warp_ms"], bench.get("refine_ms", 0.0)
         )
     )
-    presets = {"npu": NPU_PANELS, "deadline": DEADLINE_PANELS, "cpu": CPU_PANELS}
+    presets = {
+        "npu": NPU_PANELS,
+        "deadline": DEADLINE_PANELS,
+        "cpu": CPU_PANELS,
+        "compute": COMPUTE_PANELS,
+    }
     specs = a.panel or presets[a.preset]
     fonts = Fonts(1.4 if compare else 1)
     seg_files, gif_files, summary = [], [], []
