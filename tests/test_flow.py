@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 import pytest
 
@@ -164,3 +165,37 @@ def test_dis_large_frame_is_independent_of_prior_small_crop(factory):
     if factory is DISFlow:
         actual, expected = actual.flow, expected.flow
     np.testing.assert_allclose(actual, expected, atol=1e-5)
+
+
+@pytest.mark.parametrize("factory", [Dis, CropFlow, DISFlow])
+@pytest.mark.parametrize("size", [(9, 9), (20, 300), (28, 96), (16, 640), (300, 20)])
+def test_dis_accepts_slivers_at_the_edge_of_the_frame(factory, size):
+    h, w = size
+    rng = np.random.default_rng(5)
+    a = cv2.GaussianBlur(rng.integers(0, 255, (320, 700), dtype=np.uint8), (0, 0), 2)
+    b = np.roll(a, 1, axis=1)
+    flow = factory(preset="ultrafast", scale=1.0)
+
+    def run(y, x):
+        f = flow(a[:y, :x], b[:y, :x])
+        return f.flow if factory is DISFlow else f
+
+    before = run(200, 300)
+    out = run(h, w)
+    assert out.shape == (h, w, 2) and np.isfinite(out).all()
+    if min(h, w) >= 16:
+        assert abs(np.median(out[..., 0]) - 1) < 0.35  # the content moved by one pixel
+    np.testing.assert_array_equal(run(200, 300), before)  # and later calls are unaffected
+
+
+def test_a_person_leaving_through_the_bottom_edge_does_not_stop_the_chain():
+    from keyframe_lab.eff import EffChained
+
+    rng = np.random.default_rng(6)
+    g = cv2.GaussianBlur(rng.integers(0, 255, (240, 426), dtype=np.uint8), (0, 0), 2)
+    soft = np.zeros(g.shape, np.float32)
+    soft[-6:, 100:260] = 1  # 6 rows of a head: a crop 14 rows high with the narrow margin
+    cfg = EffChained(3, snap=1e-3, snap_r=8, snap_scale=4, margin=(0.08, 8))
+    cfg.flow = cfg.make_flow()
+    out, _ = cfg._step(soft, g, g)
+    assert out.shape == g.shape and 0 <= out.min() and 0.3 < out.max() <= 1 and not out[:-30].any()

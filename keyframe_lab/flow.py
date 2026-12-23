@@ -29,6 +29,29 @@ def to_gray(frame: np.ndarray) -> np.ndarray:
     return frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
 
+def dis_flow(dis, finest: int, dst, src, ocl: bool = False) -> np.ndarray:
+    """dis.calc(dst, src) for grey crops of any size.
+
+    OpenCV picks the pyramid of a small input from its width alone, so it throws on one that is
+    wide but less than 32 rows high (the top of a head at the edge of the frame) and on tiny
+    ones. Only those are computed again with their border pixels repeated up to 32."""
+    dst, src = np.ascontiguousarray(dst), np.ascontiguousarray(src)
+    # OpenCV can lower this setting for a small input and retain it on later calls.
+    dis.setFinestScale(finest)
+    try:
+        return (
+            dis.calc(cv2.UMat(dst), cv2.UMat(src), None).get() if ocl else dis.calc(dst, src, None)
+        )
+    except cv2.error:
+        h, w = dst.shape
+        if min(h, w) >= 32:
+            raise
+        pad = (0, max(0, 32 - h), 0, max(0, 32 - w), cv2.BORDER_REPLICATE)
+        dst, src = cv2.copyMakeBorder(dst, *pad), cv2.copyMakeBorder(src, *pad)
+        dis.setFinestScale(finest)
+        return dis.calc(dst, src, None)[:h, :w]
+
+
 @dataclass
 class FlowResult:
     flow: np.ndarray  # (H, W, 2) float32, backward field on dst
@@ -53,9 +76,7 @@ class DISFlow:
         if self.scale != 1:
             a = cv2.resize(a, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
             b = cv2.resize(b, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
-        # OpenCV can lower this setting for a small input and retain it on later calls.
-        self._dis.setFinestScale(self._finest_scale)
-        f = self._dis.calc(a, b, None)
+        f = dis_flow(self._dis, self._finest_scale, a, b)
         if self.scale != 1:
             f = cv2.resize(f, (w, h), interpolation=cv2.INTER_LINEAR) / self.scale
         return FlowResult(f, (time.perf_counter() - t0) * 1e3)

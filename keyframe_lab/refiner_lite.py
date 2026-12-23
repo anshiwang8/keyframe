@@ -25,6 +25,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from . import scratch
 from .lean import roi_box
 
 EPS = 1e-3
@@ -134,8 +135,9 @@ class RefinerLite:
             return soft
         x, band, (y0, y1, x0, x1) = r
         d = self.delta(x) * band
-        d = cv2.resize(d, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
-        out = soft.copy()
+        size = scratch.take((y1 - y0, x1 - x0))
+        d = cv2.resize(d, size.shape[::-1], size, interpolation=cv2.INTER_LINEAR)
+        out = scratch.copy(soft)
         c = out[y0:y1, x0:x1]
         nz = d != 0
         # sigmoid(logit(p) + d) without the logarithm

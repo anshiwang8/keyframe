@@ -7,6 +7,9 @@ All pipelines live in one process and take turns on every clip in a shuffled ord
 apart, together with an idle window of the same length. Background work therefore hits every
 configuration about equally, and differences are taken within a clip.
 
+The processing time of a frame includes detector work done in the background for it; its latency
+is the time from its arrival to its mask. `--methods` picks configurations of deadline_bench.py.
+
     $env:PYTHONPATH='.'
     .venv-npu\\Scripts\\python.exe scripts/energy_ac.py run --rounds 3 --out runs/energy/ac.jsonl
     .venv-npu\\Scripts\\python.exe scripts/energy_ac.py report --out runs/energy/ac.jsonl
@@ -22,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 METHODS = ["n_lean", "m_lean", "kf_accurate", "kf_balanced", "kf_fast"]
+REFERENCES = ("n_lean", "m_lean", "kf_balanced")
 PWH = 3.6e-9  # the counters are in picowatt-hours
 
 
@@ -121,14 +125,21 @@ def run(a):
     from scripts.sched_live_check import clips
 
     cv2.setNumThreads(1)
-    specs = {k: v for k, v in configs().items() if k in METHODS}
+    methods = a.methods or METHODS
+    known = configs()
+    bad = [k for k in methods if known.get(k, {}).get("pace_fps") != 30]
+    if bad or len(set(methods)) != len(methods):
+        raise SystemExit(f"unknown, repeated or not paced at 30 fps: {bad or methods}")
+    specs = {k: known[k] for k in methods}
     cycles = Cycles()
     print(f"cycle counter runs at {cycles.hz / 1e9:.3f} GHz", flush=True)
-    pipes = {k: build(specs[k], 1)[0] for k in METHODS}
+    pipes = {k: build(specs[k], 1)[0] for k in methods}
     train, val = clips()
     names = a.seqs or sorted(train + val)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     rows = list(map(json.loads, a.out.read_text().splitlines())) if a.out.exists() else []
+    if any(methods_of(r) != methods for r in rows):
+        raise SystemExit("the archive holds other configurations; use a fresh --out")
     done = {(r["round"], r["clip"]) for r in rows}
     meter, proc = Meter(), psutil.Process()
 
@@ -149,9 +160,10 @@ def run(a):
                 frames = load_frames(str(jpeg_dir("data/DAVIS", clip)))
                 ref = MaskCache.load(Path("runs/davis") / clip / f"{REF}.npz")
                 gt = person_gt(load_ids("data/DAVIS", clip), ref.masks, 0.5).mask
-                row = dict(round=rnd, clip=clip, val=clip in val, frames=len(frames), runs={})
-                for name in rng.permutation(["idle", *METHODS]).tolist():
-                    masks, arrivals, latency, step, keys = [], [], [], [], 0
+                row = dict(round=rnd, clip=clip, val=clip in val, frames=len(frames))
+                row |= dict(methods=methods, runs={})
+                for name in rng.permutation(["idle", *methods]).tolist():
+                    masks, arrivals, latency, step, keys, late = [], [], [], [], 0, 0
                     if name != "idle":  # reload this network on the NPU before the clock starts
                         for _ in pipes[name].run(frames[:4]):
                             pass
@@ -163,8 +175,10 @@ def run(a):
                         for mask, info in pipes[name].run(paced(frames, 30, arrivals)):
                             latency.append((time.perf_counter() - arrivals[len(masks)]) * 1e3)
                             masks.append(mask)
-                            step.append(info["ms"])
+                            waited = info.get("wait_ms", 0) if info.get("look_ms") else 0
+                            step.append(info["ms"] - waited + info.get("look_ms", 0))
                             keys += int(info.get("keyframe", False))
+                            late += int(info.get("deferred", False))
                         # the last frame's interval belongs to the clip too
                         time.sleep(max(0, t0 + len(frames) / 30 - time.perf_counter()))
                     (t1, p1, k1), (c1, s1, y1) = meter.read(), cpu()
@@ -178,6 +192,7 @@ def run(a):
                         other_cores=(s1 - s0 - (c1 - c0)) / dt,
                         input_age_s=round(input_age(), 1),
                         calls=keys,
+                        deferred=late,
                         step_ms=[round(v, 3) for v in step],
                         latency_ms=[round(v, 3) for v in latency],
                         iou=[float(iou(m, g)) for m, g in zip(masks, gt) if g.any()],
@@ -185,9 +200,13 @@ def run(a):
                 with a.out.open("a") as f:
                     f.write(json.dumps(row) + "\n")
                 w = {k: v["package_j"] / v["seconds"] for k, v in row["runs"].items()}
-                print(rnd + 1, clip, {k: round(w[k], 1) for k in ["idle", *METHODS]}, flush=True)
+                print(rnd + 1, clip, {k: round(w[k], 1) for k in ["idle", *methods]}, flush=True)
     finally:
         ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(0x80000000))
+
+
+def methods_of(row):
+    return list(row.get("methods", METHODS))  # the first archives held the default ones
 
 
 def summary(paths, draws=5000):
@@ -195,7 +214,10 @@ def summary(paths, draws=5000):
     parts = [list(map(json.loads, Path(p).read_text().splitlines())) for p in paths]
     rows = [r for part in parts for r in part]
     session = np.repeat(np.arange(len(parts)), [len(part) for part in parts])
-    names = ["idle", *METHODS]
+    methods = methods_of(rows[0])
+    if any(methods_of(r) != methods for r in rows):
+        raise ValueError("the sessions hold different configurations")
+    names = ["idle", *methods]
     clips = sorted({r["clip"] for r in rows})
     joules = np.array([[r["runs"][k]["package_j"] for k in names] for r in rows])
     seconds = np.array([[r["runs"][k]["seconds"] for k in names] for r in rows])
@@ -244,7 +266,8 @@ def summary(paths, draws=5000):
         lo, hi = np.percentile(num[picks].sum(1) / den[picks].sum(1), [2.5, 97.5])
         return [float(num.sum() / den.sum()), float(lo), float(hi), int((num < 0).sum())]
 
-    pairs = [(k, ref) for ref in ("n_lean", "m_lean") for k in METHODS[2:]] + [METHODS[:2]]
+    refs = [k for k in REFERENCES if k in methods]
+    pairs = [(k, ref) for ref in refs for k in methods if k not in refs[: refs.index(ref) + 1]]
     for title, x, keep in (
         ("added_w", level, None),
         ("raw_w", watts, None),
@@ -276,6 +299,7 @@ if __name__ == "__main__":
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--seed", type=int, default=100)
     p.add_argument("--seqs", nargs="*")
+    p.add_argument("--methods", nargs="+")
     args = p.parse_args()
     if args.action == "run":
         (args.out,) = args.out
