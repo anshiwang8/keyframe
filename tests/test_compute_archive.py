@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from scripts.energy_ac import summary
+
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 # label: val IoU, calls, step ms, CPU ms per frame, p95 latency, late %
 TABLE = {
@@ -60,6 +62,39 @@ def test_keyframe_uses_less_cpu_than_the_small_model_in_every_pass(runs):
         cpu = {r["label"]: r["cpu_cores_busy"] * r["ms_per_frame"] for r in rows}
         small = cpu["YOLO11n every frame, lean export"]
         assert max(cpu["Keyframe balanced"], cpu["Keyframe fast"]) < small
+
+
+# step ms, CPU ms per frame, added chip power, p95 latency (awake, interleaved)
+AWAKE = {
+    "n_lean": (14.06, 7.66, 4.35, 16.1),
+    "m_lean": (19.89, 9.67, 5.94, 21.9),
+    "kf_accurate": (13.21, 9.15, 4.48, 24.5),
+    "kf_balanced": (11.58, 7.54, 3.84, 23.5),
+    "kf_fast": (9.98, 6.75, 3.75, 23.1),
+}
+LABELS = dict(zip(AWAKE, TABLE))
+
+
+def test_awake_power_table_matches_the_archive(runs):
+    paths = [DOCS / f"compute/energy/session{i}.jsonl" for i in (1, 2)]
+    s = summary(paths)
+    assert (s["blocks"], s["clips"], s["frames"]) == (180, 36, 12050)
+    assert (s["cpu_key"], s["cpu_blocks"]) == ("cycle_s", 72)
+    for k, want in AWAKE.items():
+        got = [s["configs"][k][x] for x in ("step_ms", "cpu_ms", "added_w", "p95_ms")]
+        assert got == pytest.approx(want, abs=0.06)
+        assert got[:3] == pytest.approx(want[:3], abs=0.006)
+    less = {k: v[2] < 0 for k, v in s["added_w"].items()}  # the whole 95% range is below zero
+    assert less["kf_balanced - n_lean"] and less["kf_fast - n_lean"]
+    assert not less["kf_accurate - n_lean"]
+    assert s["cpu_ms"]["kf_fast - n_lean"][2] < 0 < s["cpu_ms"]["kf_balanced - n_lean"][2]
+    # the masks and detector calls are those of the accuracy table
+    first = {r["label"]: r["clips"] for r in runs[0]}
+    for row in (json.loads(x) for p in paths for x in p.read_text().splitlines()):
+        for k, label in LABELS.items():
+            clip = first[label][row["clip"]]
+            assert row["runs"][k]["iou"] == [v for v in clip["trace"]["iou"] if v is not None]
+            assert row["runs"][k]["calls"] == clip["detector_calls"]
 
 
 def test_drone_table_matches_the_per_clip_results():

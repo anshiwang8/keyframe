@@ -1,21 +1,21 @@
 # Keyframe
 
-**Video segmentation that costs less than a small model and is about as
-accurate as a larger one.** Keyframe runs YOLO11m-seg on every third or fourth
+**Video segmentation that is faster than a small model on every frame and about
+as accurate as a larger one.** Keyframe runs YOLO11m-seg on every third or fourth
 frame, moves the mask with optical flow and refines its edges in between.
 
-| 8 validation clips for accuracy, 36 clips for cost | Mask IoU | Time per frame | CPU per frame |
-|---|---:|---:|---:|
-| YOLO11n every frame (small) | 0.738 | 17.4 ms | 11.4 ms |
-| YOLO11m every frame (larger) | 0.802 | 23.9 ms | 14.6 ms |
-| **Keyframe balanced** | 0.801 | 14.7 ms | 10.4 ms |
-| **Keyframe fast** | 0.782 | **12.9 ms** | **9.5 ms** |
+| 8 validation clips for accuracy, 36 clips for cost | Mask IoU | Time per frame | CPU per frame | Added chip power |
+|---|---:|---:|---:|---:|
+| YOLO11n every frame (small) | 0.738 | 14.1 ms | 7.7 ms | 4.3 W |
+| YOLO11m every frame (larger) | 0.802 | 19.9 ms | 9.7 ms | 5.9 W |
+| **Keyframe balanced** | 0.801 | 11.6 ms | 7.5 ms | 3.8 W |
+| **Keyframe fast** | 0.782 | **10.0 ms** | **6.8 ms** | **3.8 W** |
 
-One AMD Ryzen AI laptop on AC power with the display off, NPU inference, and the
-same optimizations for every row.
-YOLO11n still has the lower tail latency (p95 20.5 ms against 28 ms). The
-validation set is small, the balanced setting's 8% CPU lead is provisional, and
-energy was not measured here.
+One AMD Ryzen AI laptop, plugged in, NPU inference, 30 fps video and the same
+optimizations for every row. Added power is what the processor chip draws beyond
+idle; the rest of the laptop is not included. Balanced and YOLO11n are tied on
+CPU time. YOLO11n still has the lower tail latency (p95 16 ms against 23 ms), and
+the validation set is small.
 [Method, uncertainty and reproduction](docs/compute/README.md)
 
 [Results](#results) · [Drone footage](docs/drone/README.md) · [Videos](docs/video/README.md) · [Method](#method) · [Setup](#installation) · [Reproduce](#reproducing-the-results)
@@ -361,7 +361,7 @@ supersedes the Stage 7 headline numbers.
 | [Stage 6 energy](docs/energy/README.md) | How did those configurations compare on battery? |
 | [Stage 7](docs/eff/README.md) | How do edge snapping, refinement and simulated camera motion affect accuracy? |
 | [Stage 8](docs/sched/README.md) · [NPU test](docs/sched/live/README.md) | Does learning when to call the detector improve accuracy or reduce processing time? |
-| [Compute](docs/compute/README.md) | Can Keyframe beat the smaller model on accuracy, time and CPU? |
+| [Compute](docs/compute/README.md) | Can Keyframe beat the smaller model on accuracy, time, CPU and power? |
 | [Drone footage](docs/drone/README.md) | Can it stay on one person from a moving camera? |
 | [30 fps deadlines](docs/sched/deadline/README.md) | What fixes late masks, and where does motion rescue help? |
 | [Motion forecasting](docs/sched/forecast/README.md) | Can a model predict a speed increase before it happens? |
