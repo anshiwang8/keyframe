@@ -84,6 +84,7 @@ scripts/
   deadline_*.py       Pre-warp policies, latency traces and grouped metrics
   forecast_motion.py  Offline two-frame speed increase prediction
   fast_upsample.py    Graph changes behind export_onnx.py --npu-lean (docs/compute)
+  energy_ac.py        Chip power and CPU time on AC power, configurations interleaved
   follow_uav123.py, follow_zoom_check.py   Drone footage: closed loop, detection only
   stage4.py           Stage 4: build data, train refiner + trigger, evaluate on DAVIS val
   plot_stage4.py      Stage 4 charts + trigger-vs-every-N headline
