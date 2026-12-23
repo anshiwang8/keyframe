@@ -1,0 +1,374 @@
+"""AdaptivePipeline: what it shares with the older pipeline, and each thing it adds."""
+
+from threading import Event, get_ident
+
+import cv2
+import numpy as np
+import pytest
+
+from keyframe_lab import scratch
+from keyframe_lab.adaptive import AdaptivePipeline, State, moved
+from keyframe_lab.edge_net import EdgeNet, prepare
+from keyframe_lab.eff import EffChained, EffPipeline
+from keyframe_lab.models import SegResult
+from keyframe_lab.zoom import crop_for
+
+H, W = 180, 320
+
+
+def texture(h=H, w=W, seed=1):
+    rng = np.random.default_rng(seed)
+    return cv2.GaussianBlur(rng.integers(0, 255, (h, w, 3), dtype=np.uint8), (0, 0), 3)
+
+
+def disc(cx, cy, r, h=H, w=W):
+    y, x = np.ogrid[:h, :w]
+    return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+
+
+def scene(n, people, h=H, w=W, seed=1):
+    """`people`: (x, y, radius, dx) of textured discs over a still background. -> frames, masks"""
+    back, coat = texture(h, w, seed), 255 - texture(h, w, seed + 1) // 2
+    frames, masks = [], []
+    for t in range(n):
+        f, one = back.copy(), []
+        for x, y, r, dx in people:
+            m = disc(x + dx * t, y, r, h, w)
+            f[m] = np.roll(coat, int(dx * t), 1)[m]
+            one.append(m)
+        f[0, 0] = t  # so that a still picture has distinct frames too
+        frames.append(f)
+        masks.append(one)
+    return frames, masks
+
+
+class Detector:
+    """Serves masks by frame content, like a real detector: copies of a frame work too."""
+
+    def __init__(self, frames, masks, hold=None):
+        self.by = {f.tobytes(): i for i, f in enumerate(frames)}
+        self.masks, self.hold, self.calls, self.regions, self.threads = masks, hold, [], [], []
+
+    def __call__(self, frame, region=None):
+        t = self.by[frame.tobytes()]
+        self.calls.append(t)
+        self.regions.append(region)
+        self.threads.append(get_ident())
+        if self.hold is not None and len(self.calls) > 1:
+            assert self.hold.wait(timeout=5)
+        m = self.masks[t].copy()
+        if region is not None:
+            x0, y0, x1, y1 = region
+            inside = np.zeros_like(m)
+            inside[y0:y1, x0:x1] = m[y0:y1, x0:x1]
+            m = inside
+        return SegResult(m, 0)
+
+    def mask(self, frame, region):
+        return self(frame, region).mask
+
+
+def union(masks):
+    return [np.logical_or.reduce(m) for m in masks]
+
+
+def overlap(a, b):
+    return np.logical_and(a, b).sum() / np.logical_or(a, b).sum()
+
+
+def play(pipe, frames):
+    out = [(m.copy(), i) for m, i in pipe.run(frames)]
+    pipe.close()
+    return out
+
+
+@pytest.mark.parametrize("size", [(180, 320), (181, 323)])
+def test_without_its_additions_it_is_the_older_pipeline(size):
+    frames, masks = scene(9, [(90, 90, 40, 5), (230, 70, 22, -3)], *size)
+    masks = union(masks)
+    old = EffPipeline(
+        Detector(frames, masks),
+        EffChained(4, snap=1e-3, snap_r=8, snap_key=True, snap_scale=4, margin=(0.08, 8)),
+    )
+    new = AdaptivePipeline(
+        Detector(frames, masks), budget=None, longest=4, looks=0, compact_area=None
+    )
+    for f, (got, info) in zip(frames, play(new, frames), strict=True):
+        want, meta = old.step(f)
+        np.testing.assert_array_equal(got, want)
+        assert info["keyframe"] == meta["keyframe"]
+
+
+@pytest.mark.parametrize("size", [(240, 426), (241, 427)])
+def test_a_large_person_is_carried_at_half_resolution(size):
+    frames, masks = scene(6, [(200, 120, 85, 4)], *size)
+    masks = union(masks)
+    pipe = AdaptivePipeline(Detector(frames, masks), budget=None, longest=6, compact_area=10_000)
+    rows = play(pipe, frames)
+    assert [i["compact"] for _, i in rows] == [False] + [True] * 5
+    for (got, _), want in zip(rows, masks):
+        assert got.shape == size and got.dtype == bool
+        assert overlap(got, want) > 0.93
+    full = AdaptivePipeline(Detector(frames, masks), budget=None, longest=6, compact_area=None)
+    assert all(overlap(a, b) > 0.97 for (a, _), (b, _) in zip(rows, play(full, frames)))
+
+
+@pytest.mark.parametrize("dx, r", [(36, 24), (-48, 40), (3, 30)])
+def test_a_jump_beyond_the_reach_of_the_flow_is_followed(dx, r):
+    frames, both = scene(4, [(90 if dx > 0 else 230, 90, r, dx)])
+    det = Detector(frames, union(both))
+    rows = play(AdaptivePipeline(det, budget=None, longest=8), frames)
+    assert det.calls == [0]
+    assert min(overlap(m, both[t][0]) for t, (m, _) in enumerate(rows)) > 0.85
+
+
+def test_moving_a_state_keeps_it_inside_the_frame():
+    soft = np.arange(12, dtype=np.float32).reshape(3, 4)
+    state = State((5, 8, 10, 14), soft, 1, soft.astype(np.uint8))
+    same = moved(state, 2, -1, (20, 30))
+    assert same.box == (4, 7, 12, 16) and same.soft is not None
+    cut = moved(state, 18, 0, (20, 30))
+    assert cut.box == (5, 8, 28, 30)
+    np.testing.assert_array_equal(cut.soft, soft[:, :2])
+    np.testing.assert_array_equal(cut.missed, soft[:, :2])
+    assert moved(state, 40, 0, (20, 30)).empty
+    half = moved(State((5, 8, 10, 14), soft, 2), -24, 4, (40, 60))
+    assert half.box == (7, 10, 0, 2) and half.scale == 2
+    np.testing.assert_array_equal(half.soft, soft[:, 2:])
+
+
+def test_somebody_the_detector_misses_is_remembered_for_two_looks():
+    frames, both = scene(16, [(80, 90, 30, 1), (240, 90, 30, 1)])
+    masks = union(both)
+    left = [m[0] for m in both]
+    seen = [masks[t] if t < 3 else left[t] for t in range(16)]  # the right one is never seen again
+    rows = play(AdaptivePipeline(Detector(frames, seen), budget=None, longest=3, looks=2), frames)
+    right = [overlap(m & (np.arange(W) > 160), both[t][1]) for t, (m, _) in enumerate(rows)]
+    assert min(right[:9]) > 0.85  # looks at 3 and 6 miss, the one at 9 gives up
+    assert max(right[9:]) == 0
+    assert [i["remembered"] for _, i in rows] == [False] * 3 + [True] * 6 + [False] * 7
+    assert all(overlap(m & (np.arange(W) <= 160), left[t]) > 0.85 for t, (m, _) in enumerate(rows))
+
+
+def test_being_found_again_clears_the_count():
+    frames, both = scene(19, [(80, 90, 30, 0), (240, 90, 30, 0)])
+    masks = union(both)
+    seen = [both[t][0] if 3 <= t < 9 or t >= 12 else masks[t] for t in range(19)]
+    rows = play(AdaptivePipeline(Detector(frames, seen), budget=None, longest=3, looks=2), frames)
+    there = [m[90, 240] for m, _ in rows]
+    assert there == [True] * 18 + [False]  # missed at 3 and 6, seen at 9, missed at 12, 15 and 18
+
+
+def test_everybody_missed_at_once_is_remembered_too():
+    frames, both = scene(5, [(160, 90, 35, 0)])
+    seen = [m if t != 2 else np.zeros_like(m) for t, m in enumerate(union(both))]
+    rows = play(AdaptivePipeline(Detector(frames, seen), budget=None, longest=2, looks=1), frames)
+    assert all(overlap(m, both[0][0]) > 0.9 for m, _ in rows)
+    rows = play(AdaptivePipeline(Detector(frames, seen), budget=None, longest=2, looks=0), frames)
+    assert not rows[2][0].any() and not rows[3][0].any() and rows[4][0].any()
+
+
+def test_a_mask_that_lags_behind_is_not_a_second_person():
+    frames, both = scene(7, [(60, 90, 30, 0)])
+    # The detector says the person moved by most of a radius while the picture stood still.
+    seen = [disc(60 + 24 * (t >= 3), 90, 30) for t in range(7)]
+    rows = play(AdaptivePipeline(Detector(frames, seen), budget=None, longest=3, looks=2), frames)
+    assert not any(i["remembered"] for _, i in rows)
+    assert overlap(rows[3][0], seen[3]) > 0.9
+
+
+def test_calm_scenes_are_looked_at_less_and_a_cut_at_once():
+    still, masks = scene(20, [(160, 90, 40, 0)])
+    calls = [
+        t
+        for t, (_, i) in enumerate(play(AdaptivePipeline(Detector(still, union(masks))), still))
+        if i["keyframe"]
+    ]
+    assert calls == [0, 8, 16]
+    # The person's picture flickers strongly, the background does not: a busy foreground.
+    busy = [f.copy() for f in still]
+    for t in range(1, 20, 2):
+        busy[t][disc(160, 90, 48)] = np.clip(busy[t][disc(160, 90, 48)].astype(int) + 70, 0, 255)
+    calls = [
+        t
+        for t, (_, i) in enumerate(play(AdaptivePipeline(Detector(busy, union(masks))), busy))
+        if i["keyframe"]
+    ]
+    assert calls[:4] == [0, 2, 4, 6]
+    other = [f // 6 for f in still[:6]]
+    for t, f in enumerate(other):
+        f[0, 0] = 100 + t
+    seen = union(masks)[:5] + [np.zeros((H, W), bool)] * 6
+    cut = still[:5] + other
+    rows = play(AdaptivePipeline(Detector(cut, seen), looks=2), cut)
+    assert rows[5][1]["keyframe"] and rows[5][1]["cut"]
+    assert not rows[5][0].any()  # nobody is carried across a cut
+
+
+def test_nobody_in_the_picture_is_checked_every_third_frame():
+    frames, _ = scene(8, [])
+    none = [np.zeros((H, W), bool)] * 8
+    rows = play(AdaptivePipeline(Detector(frames, none)), frames)
+    assert [t for t, (_, i) in enumerate(rows) if i["keyframe"]] == [0, 3, 6]
+    assert not any(m.any() for m, _ in rows)
+
+
+def test_background_looks_never_delay_their_own_frame():
+    frames, both = scene(7, [(120, 90, 35, 3)])
+    release = Event()
+    det = Detector(frames, union(both), hold=release)
+    pipe = AdaptivePipeline(det, budget=None, longest=2, background=True)
+    it = pipe.run(frames)
+    next(it), next(it)
+    mask, info = next(it)  # frame 2 asks for a look that cannot finish yet
+    assert info["deferred"] and overlap(mask, both[2][0]) > 0.85
+    release.set()
+    rest = [(m.copy(), i) for m, i in it]
+    pipe.close()
+    assert rest[0][1]["lag"] == 1 and [i["keyframe"] for _, i in rest] == [False, True, False, True]
+    assert det.calls == [0, 2, 4, 6]  # the last one is drained as well
+    assert det.threads[0] == get_ident() and get_ident() not in det.threads[1:]
+    # From the frame after a look on, the result is that of a pipeline that waited for it.
+    wait = AdaptivePipeline(Detector(frames, union(both)), budget=None, longest=2)
+    for t, (m, _) in enumerate(play(wait, frames)):
+        if t in (1, 3, 5):
+            np.testing.assert_array_equal(m, ([None] * 3 + [r[0] for r in rest])[t] if t > 2 else m)
+
+
+def test_background_survives_a_caller_that_reuses_its_frame_buffer():
+    frames, both = scene(8, [(120, 90, 35, 3)])
+
+    def camera():
+        buffer = np.empty_like(frames[0])
+        for f in frames:
+            buffer[:] = f
+            yield buffer
+
+    kwargs = dict(budget=None, longest=2, background=True)
+    a = play(AdaptivePipeline(Detector(frames, union(both)), **kwargs), frames)
+    b = play(AdaptivePipeline(Detector(frames, union(both)), **kwargs), camera())
+    assert all(np.array_equal(x[0], y[0]) for x, y in zip(a, b, strict=True))
+
+
+def test_a_failing_background_look_is_reported():
+    frames, both = scene(4, [(120, 90, 35, 0)])
+    det = Detector(frames, union(both))
+
+    def heavy(frame):
+        if len(det.calls) == 1:
+            raise RuntimeError("device lost")
+        return det(frame)
+
+    pipe = AdaptivePipeline(heavy, budget=None, longest=3, background=True)
+    with pytest.raises(RuntimeError, match="device lost"):
+        list(pipe.run(frames))
+    pipe.close()
+
+
+@pytest.mark.parametrize("background", [False, True])
+def test_output_never_depends_on_later_frames(background):
+    frames, both = scene(12, [(90, 90, 40, 4), (230, 70, 22, -3)])
+    masks = union(both)
+    kwargs = dict(budget=40, background=background)
+    whole = play(AdaptivePipeline(Detector(frames, masks), **kwargs), frames)
+    part = play(AdaptivePipeline(Detector(frames, masks), **kwargs), frames[:7])
+    for (a, i), (b, j) in zip(part, whole):
+        np.testing.assert_array_equal(a, b)
+        assert i["keyframe"] == j["keyframe"]
+
+
+def test_zoom_alternates_with_the_whole_frame_and_falls_back():
+    frames, both = scene(10, [(150, 90, 18, 0)])
+    det = Detector(frames, union(both))
+    pipe = AdaptivePipeline(det, budget=None, longest=2, zoom=True, scan=2)
+    rows = play(pipe, frames)
+    assert [r is not None for r in det.regions] == [False, True, False, True, False]
+    x0, y0, x1, y1 = det.regions[1]
+    assert x0 < 132 and x1 > 168 and y0 < 72 and y1 > 108 and (x1 - x0) < 0.6 * W
+    assert abs((x1 - x0) / (y1 - y0) - 512 / 288) < 0.05
+    assert all(overlap(m, both[0][0]) > 0.85 for m, _ in rows)
+    # Nobody in the crop: the whole frame is searched for the same look.
+    gone = [union(both)[0]] * 2 + [np.zeros((H, W), bool)] * 8
+    det = Detector(frames, gone)
+    play(AdaptivePipeline(det, budget=None, longest=2, zoom=True, scan=2, looks=0), frames[:4])
+    assert det.calls == [0, 2, 2] and [r is None for r in det.regions] == [True, False, True]
+
+
+def test_crops_have_the_network_shape_or_are_not_used():
+    assert crop_for(np.zeros((H, W), bool), (H, W)) is None
+    assert crop_for(disc(160, 90, 85), (H, W)) is None  # fills the frame's height
+    small = crop_for(disc(5, 5, 10), (H, W))
+    assert small[:2] == (0, 0) and small[2] - small[0] == round(0.45 * W)
+    half = np.zeros((H // 2, W // 2), np.uint8)
+    half[40:50, 70:90] = 1
+    full = np.zeros((H, W), np.uint8)
+    full[80:100, 140:180] = 1
+    assert crop_for(half, (H, W)) == crop_for(full, (H, W))
+
+
+def test_edge_net_threshold_is_the_logit_correction():
+    rng = np.random.default_rng(0)
+    soft = cv2.GaussianBlur(disc(32, 32, 18, 64, 64).astype(np.float32), (0, 0), 4)
+    bgr = texture(64, 64)
+    d = rng.normal(0, 1.5, (1, 1, 64, 64)).astype(np.float32)
+    net = EdgeNet(lambda x: d, 64, 3)
+    _, edge = prepare(bgr, soft, 64, 3)
+    p = np.clip(soft, 1e-6, 1 - 1e-6)
+    want = np.where(edge, 1 / (1 + np.exp(-(np.log(p / (1 - p)) + d[0, 0]))) > 0.5, soft > 0.5)
+    np.testing.assert_array_equal(soft > net.threshold(bgr, soft), want)
+    assert (want != (soft > 0.5)).any()
+
+
+def test_edge_net_changes_what_is_served_not_what_is_carried():
+    frames, both = scene(6, [(160, 90, 40, 0)])
+    masks = union(both)
+    grow = EdgeNet(lambda x: np.full((1, 1, 48, 48), 4, np.float32), 48, 3)
+    kwargs = dict(budget=None, longest=3, compact_area=None)
+    plain = play(AdaptivePipeline(Detector(frames, masks), **kwargs), frames)
+    grown = play(AdaptivePipeline(Detector(frames, masks), grow, **kwargs), frames)
+    for (a, _), (b, _) in zip(plain, grown):
+        assert b.sum() > a.sum() and not (a & ~b).any()
+        assert b.sum() < 1.5 * a.sum()  # it would run away if it fed back into the chain
+    same = EdgeNet(lambda x: np.zeros((1, 1, 48, 48), np.float32), 48, 3)
+    zero = play(AdaptivePipeline(Detector(frames, masks), same, **kwargs), frames)
+    assert all(np.array_equal(a, b) for (a, _), (b, _) in zip(plain, zero))
+
+
+def test_settings_are_checked():
+    for bad in (
+        dict(longest=0),
+        dict(looks=-1),
+        dict(scan=0),
+        dict(budget=0),
+        dict(budget=np.nan),
+        dict(compact_area=0),
+    ):
+        with pytest.raises(ValueError):
+            AdaptivePipeline(None, **bad)
+
+
+def test_empty_state_paints_nothing():
+    pipe = AdaptivePipeline(None)
+    g = np.zeros((H, W), np.uint8)
+    assert pipe.step(State(), g, g).empty
+    assert not pipe.painted(State(), (H, W)).any()
+
+
+def test_scratch_never_hands_out_an_array_that_is_in_use():
+    a = scratch.take((700, 700))
+    a[:] = 1
+    view = a[10:20, 5:9]
+    del a
+    b = scratch.take((700, 700))  # the view still refers to the first buffer
+    b[:] = 2
+    assert (view == 1).all()
+    first = b.ctypes.data
+    del b
+    c = scratch.zeros((650, 700))
+    assert c.ctypes.data == first and not c.any()  # free again: reused, and cleared
+    many = [scratch.take((300, 300)) for _ in range(3 * scratch.KEEP)]
+    for i, x in enumerate(many):
+        x[:] = i
+    assert all((x == i).all() for i, x in enumerate(many))
+    d = scratch.copy(np.arange(6, dtype=np.uint8).reshape(2, 3))
+    assert d.dtype == np.uint8 and d.tolist() == [[0, 1, 2], [3, 4, 5]]

@@ -42,7 +42,8 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from .flow import PRESETS
+from . import scratch
+from .flow import PRESETS, dis_flow
 from .lean import roi_box
 
 _K5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
@@ -53,7 +54,7 @@ _UNIT = np.arange(256, dtype=np.float32) / 255
 
 def _unit(gray):
     """uint8 -> float32 in [0, 1]: identical to astype(np.float32) / 255 in one pass."""
-    return cv2.LUT(gray, _UNIT)
+    return cv2.LUT(gray, _UNIT, scratch.take(gray.shape))
 
 
 def guided_filter(
@@ -89,9 +90,13 @@ def _fast_guided_filter(guide, p, r, eps, s):
         cv2.add(cv2.subtract(box(cv2.multiply(gs, gs)), cv2.multiply(mi, mi)), eps),
     )
     b = cv2.subtract(mp, cv2.multiply(a, mi))
-    up = lambda x: cv2.resize(box(x), (w, h), interpolation=cv2.INTER_LINEAR)  # noqa: E731
-    q = cv2.add(cv2.multiply(up(a), guide), up(b))
-    return cv2.min(cv2.max(q, 0.0), 1.0)
+
+    def up(x):
+        return cv2.resize(box(x), (w, h), scratch.take((h, w)), interpolation=cv2.INTER_LINEAR)
+
+    q = up(a)
+    cv2.add(cv2.multiply(q, guide, q), up(b), q)
+    return cv2.min(cv2.max(q, 0.0, q), 1.0, q)
 
 
 class Dis:
@@ -116,14 +121,7 @@ class Dis:
             src = cv2.resize(src, (sw, sh), interpolation=cv2.INTER_AREA)
         else:
             sw, sh = w, h
-        # OpenCV can lower this setting for a small input and retain it on later calls.
-        self._dis.setFinestScale(self._finest_scale)
-        if self.ocl:
-            f = self._dis.calc(
-                cv2.UMat(np.ascontiguousarray(dst)), cv2.UMat(np.ascontiguousarray(src)), None
-            ).get()
-        else:
-            f = self._dis.calc(np.ascontiguousarray(dst), np.ascontiguousarray(src), None)
+        f = dis_flow(self._dis, self._finest_scale, dst, src, self.ocl)
         if s != 1:
             f = cv2.resize(f, (w, h), interpolation=cv2.INTER_LINEAR)
             f[..., 0] *= w / sw
@@ -336,13 +334,19 @@ class EffChained:
             fs = np.dstack([cv2.blur(c * f[..., 0], k) / den, cv2.blur(c * f[..., 1], k) / den])
             f = c[..., None] * f + (1 - c[..., None]) * fs
         if H is None:  # one interleaved map: same sums, no strided copies
-            at, mx, my = cv2.add(self._grid2[y0:y1, x0:x1], f), None, None
+            at, mx, my = cv2.add(self._grid2[y0:y1, x0:x1], f, scratch.take(f.shape)), None, None
         else:
             mx, my = _apply_h(Hi, cx + f[..., 0], cy + f[..., 1])
             at, my = mx.astype(np.float32), my.astype(np.float32)
             mx = at
         crop = cv2.remap(
-            soft, at, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0
+            soft,
+            at,
+            my,
+            cv2.INTER_LINEAR,
+            scratch.take(cur.shape, soft.dtype),
+            borderMode=cv2.BORDER_CONSTANT,
+            borderValue=0,
         )
         if mx is None and (self.trace or self.trigger == "resid"):
             mx, my = at[..., 0], at[..., 1]
@@ -374,7 +378,7 @@ class EffChained:
                     st["resid"] = float(np.abs(pw.astype(np.int16) - cur)[band].mean())
         if self.trigger == "motion" and m.any():
             st["motion"] = float(np.hypot(f[..., 0], f[..., 1])[m].mean())
-        out = np.zeros(soft.shape, soft.dtype)
+        out = scratch.zeros(soft.shape, soft.dtype)
         out[y0:y1, x0:x1] = crop
         return out, st
 
@@ -383,7 +387,7 @@ class EffChained:
         if box is None:
             return soft
         y0, y1, x0, x1 = box
-        out = np.zeros(soft.shape, soft.dtype)
+        out = scratch.zeros(soft.shape, soft.dtype)
         out[y0:y1, x0:x1] = guided_filter(
             _unit(g[y0:y1, x0:x1]),
             soft[y0:y1, x0:x1],

@@ -10,6 +10,9 @@ from pathlib import Path
 
 from scripts.sched_live_check import clips
 
+# Chosen on the YouTube-VOS tuning clips and DAVIS train28 (docs/unseen).
+ADAPTIVE = dict(budget=64, longest=8, looks=2, zoom=True, scan=2, edge_looks=False)
+
 
 def configs():
     base = json.loads(Path("docs/validation/specs.json").read_text())[0]
@@ -110,6 +113,11 @@ def configs():
     out["kf_fast"] = dict(base, label="Keyframe fast", **key, **cheap, half_above=80_000) | dict(
         n=4
     )
+    # keyframe_lab/adaptive.py (docs/unseen): same detector, timed calls, memory, zoom, a new
+    # edge network. `kf_live` is the same with the detector in the background.
+    new = dict(big, mode="adaptive", device="npu", pace_fps=30, edges="models/edge_net_int8.onnx")
+    out["kf_adaptive"] = dict(new, label="Keyframe adaptive", settings=dict(ADAPTIVE))
+    out["kf_live"] = dict(new, label="Keyframe live", settings=dict(ADAPTIVE, background=True))
     return out
 
 

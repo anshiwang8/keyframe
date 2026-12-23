@@ -77,7 +77,8 @@ class Padded:
         return out
 
 
-def build(spec, threads):
+def build(spec, threads, detector=None):
+    """detector: use this one instead of loading spec["heavy"] (scripts/unseen_study.py)."""
     mode = spec["mode"]
     if spec.get("retry_empty") and mode not in ("eff", "refresh"):
         raise ValueError("retry_empty requires mode 'eff' or 'refresh'")
@@ -118,7 +119,7 @@ def build(spec, threads):
         return Every(), m
     from keyframe_lab.ort_seg import OrtSegmenter
 
-    heavy = OrtSegmenter(
+    heavy = detector or OrtSegmenter(
         spec["heavy"], spec.get("device", "cpu"), threads=spec.get("ort_threads", threads)
     )
     if spec.get("pad_detector_ms"):
@@ -209,6 +210,14 @@ def build(spec, threads):
                 pass
 
         return Eff(), heavy
+    if mode == "adaptive":
+        from keyframe_lab.adaptive import AdaptivePipeline
+        from keyframe_lab.edge_net import EdgeNet
+
+        edges = None
+        if spec.get("edges"):
+            edges = EdgeNet.load(spec["edges"], spec.get("edges_device", "npu"), threads=1)
+        return AdaptivePipeline(heavy, edges, **spec["settings"]), heavy
     if mode == "async":
         from keyframe_lab.npu_async import AsyncKeyframePipeline
 
@@ -319,7 +328,7 @@ def main():
                 "scored": len(clip_ious),
                 "iou": float(np.mean(clip_ious)) if clip_ious else None,
             }
-            if spec["mode"] in ("sync", "eff", "refresh"):
+            if spec["mode"] in ("sync", "eff", "refresh", "adaptive"):
                 clips[s].update(detector_calls=keys, retry_frames=retries)
             if a.trace:
                 it = iter(clip_ious)
@@ -359,7 +368,7 @@ def main():
             res["val_frames"] = len(val_ious)
             res["val_iou"] = float(np.mean(val_ious))
             res["val_p10"] = float(np.quantile(val_ious, 0.1))
-        if spec["mode"] in ("sync", "eff", "refresh"):
+        if spec["mode"] in ("sync", "eff", "refresh", "adaptive"):
             res["detector_calls"] = sum(c["detector_calls"] for c in clips.values())
             res["retries"] = sum(len(c["retry_frames"]) for c in clips.values())
     if hasattr(pipe, "accel_ms") and pipe.accel_ms:
