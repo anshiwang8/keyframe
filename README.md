@@ -6,20 +6,20 @@ mask with optical flow and corrects its edges in between.
 
 | 81 new clips for accuracy, 36 clips for cost | Mask IoU | Time per frame | CPU per frame | Added chip power | Latency (p95) |
 |---|---:|---:|---:|---:|---:|
-| YOLO11n every frame (small) | 0.769 | 15.7 ms | 8.8 ms | 2.9 W | 20.5 ms |
-| YOLO11m every frame (larger) | 0.807 | 22.3 ms | 12.0 ms | 4.1 W | 28.2 ms |
-| **Keyframe 2** | **0.819** | 11.8 ms | 7.3 ms | 2.3 W | 28.5 ms |
-| **Keyframe 2 fast** | 0.817 | **10.2 ms** | **6.5 ms** | **2.0 W** | 27.6 ms |
-| **Keyframe 2 live** | 0.815 | 13.1 ms | 8.4 ms | 2.6 W | **13.1 ms** |
+| YOLO11n every frame (small) | 0.769 | 15.8 ms | 9.2 ms | 3.1 W | 19.9 ms |
+| YOLO11m every frame (larger) | 0.807 | 22.5 ms | 12.5 ms | 4.2 W | 27.7 ms |
+| **Keyframe 2** | **0.818** | 11.9 ms | 7.6 ms | 2.5 W | 28.2 ms |
+| **Keyframe 2 fast** | 0.817 | **10.2 ms** | **6.7 ms** | **2.3 W** | 27.1 ms |
+| **Keyframe 2 live** | 0.814 | 13.2 ms | 8.6 ms | 2.8 W | **12.2 ms** |
 
 No setting was tuned on the 81 clips. One AMD Ryzen AI laptop, plugged in and in use,
 with NPU inference, 30 fps video and the same optimizations for every row. Added power
 is what the processor chip draws beyond idle; the rest of the laptop is not included.
-*Live* runs the detector in the background, and its savings in CPU time and power
-against YOLO11n are within the uncertainty. The other two deliver 1.4% and 1.1% of their
-masks after the next frame has already arrived, YOLO11n none. In crowds of small people
-Keyframe 2 is only level with YOLO11n. It is [ready to run](#keyframe-2), but not the
-default yet. [Method, uncertainty and limits](docs/unseen/README.md)
+*Live* runs the detector in the background; that it needs less CPU time than YOLO11n is
+not certain. The other two deliver 1.2% and 0.9% of their masks after the next frame has
+already arrived, YOLO11n none. In crowds of small people Keyframe 2 is only level with
+YOLO11n.
+[Method, uncertainty and limits](docs/unseen/README.md) · [Run it](#usage)
 
 [Results](#results) · [Drone footage](docs/drone/README.md) · [Videos](docs/video/README.md) · [Method](#method) · [Setup](#installation) · [Reproduce](#reproducing-the-results)
 
@@ -44,7 +44,7 @@ and two crowd videos.
 | YOLO11n every frame | 0.769 | 0.738 | 0.850 | 1.00 |
 | YOLO11m every frame | 0.807 | 0.802 | 0.853 | 1.00 |
 | Keyframe balanced | 0.798 | 0.801 | 0.811 | 0.34 |
-| **Keyframe 2** | 0.819 | 0.815 | 0.848 | 0.33 |
+| **Keyframe 2** | 0.818 | 0.814 | 0.848 | 0.33 |
 
 The earlier *balanced* setting turned out to be slightly behind YOLO11m on the new clips
 instead of level with it, and weak in crowds. Keyframe 2 is more accurate on all three
@@ -64,8 +64,9 @@ those. This is an offline test, not a flight.
 
 ### How often does the mask arrive late?
 
-This earlier study used a faster power mode and the previous model exports, so
-compare its times only with each other.
+This and the following studies used the [earlier pipeline](#the-earlier-pipeline).
+This one also had a faster power mode and the previous model exports, so compare
+its times only with each other.
 
 Each method processed 2,410 frames twice on AC, in opposite orders. A miss
 means the mask arrived more than one frame interval (33⅓ ms) after the
@@ -74,7 +75,7 @@ Timing covers all 36 clips; IoU uses just the eight held-out clips.
 
 | Method | YOLO calls | Late | p95 latency | Validation IoU |
 |---|---:|---:|---:|---:|
-| Fixed N=3 (default) | 822 | 5.44% | 33.52 ms | 0.8036 |
+| Fixed N=3 (then the default) | 822 | 5.44% | 33.52 ms | 0.8036 |
 | Fixed N=3 + fast snap | 822 | **0.06%** | 29.51 ms | 0.8035 |
 | Anticipate + fast snap + motion rescue | 817 | 0.19% | 29.78 ms | **0.8122** |
 | Compact + fast snap, deferred detections | 597 | 0.00% | 17.67 ms | 0.7720 |
@@ -86,10 +87,9 @@ them to the full-resolution image. **Anticipate** estimates the value of
 refreshing a mask, not future speed. With motion rescue it improved IoU on
 fast validation frames from 0.7330 to 0.7554. Its overall gain is uncertain:
 it won on four of eight clips. **Compact** matched YOLO11n's p95 by using
-older detections, but lost 0.032 IoU against the default.
+older detections, but lost 0.032 IoU against fixed N=3.
 
-These are experiments, not new defaults. We did not measure their energy
-use. The battery results below are a separate experiment, not a baseline
+We did not measure the energy use of these variants. The battery results below are a separate experiment, not a baseline
 for AC latency. [Both passes, controls, and limitations](docs/sched/deadline/README.md)
 
 ### Can we predict when a person will speed up?
@@ -162,39 +162,38 @@ expensive result forward. Here the video already exists and the result is a
 binary mask covering all people in the frame. A keyframe is a frame on which
 YOLO runs. The other frames still get a mask.
 
-### Live camera
-
-The [frame-by-frame pipeline](keyframe_lab/eff.py) uses only frames that have
-already arrived. When it needs a detection it waits for the result.
-
-1. **Detect.** Run YOLO11m-seg at 288×512 on frame 0 and every third frame after
-   that. Apply a guided filter to align the mask to image edges. The filter uses
-   grayscale guidance, radius 8 and ε = 0.001.
-2. **Propagate.** On intervening frames, estimate backward motion with OpenCV
-   DIS ultrafast inside an expanded box around the previous mask. Bilinearly
-   sample the previous soft mask at the displaced coordinates and snap its edges.
-3. **Refine.** A [16k-parameter network](keyframe_lab/refiner_lite.py) corrects the
-   warped mask near its boundary. Threshold the result at 0.5. Keep the snapped,
-   pre-refinement mask for the next warp so corrections do not accumulate.
-4. **Recover.** If a scheduled detection loses a nonempty mask, emit the empty
-   result and run YOLO once on the next frame. Keep the original schedule.
-   A miss at frame 3 gives detector calls at frames 0, 3, **4**, 6 and 9.
-   The recommended spec sets `retry_empty` to `true`. Older specs keep their
-   original schedule.
-
 ### Keyframe 2
 
-The [newer pipeline](keyframe_lab/keyframe2.py) keeps the detector and the rhythm and
-changes what happens around them:
+The [default pipeline](keyframe_lab/keyframe2.py) uses only frames that have already
+arrived.
 
-- a [63k-parameter edge network](keyframe_lab/edge_net.py), trained on 823 more videos,
-  replaces the refiner and leaves people alone who are too small for it;
-- the edge filter has radius 4 instead of 8;
-- somebody the detector misses is carried on for up to two more calls, which replaces
-  the retry;
-- every second call may look only at the part of the frame with people;
-- large people are carried at half resolution, and big arrays are reused;
-- the detector can run in the background, so that a frame never waits for it.
+1. **Detect.** Run YOLO11m-seg at 288x512 on frame 0 and every third frame after
+   that, and at once when the video cuts to another scene. If everybody fits in part
+   of the frame, every second call looks only at that part. A guided filter
+   (grayscale guidance, radius 4, ε = 0.001) aligns the mask to image edges.
+2. **Propagate.** On the frames in between, estimate backward motion with OpenCV DIS
+   ultrafast inside a box around the previous mask. Bilinearly sample the previous
+   soft mask at the displaced coordinates and align its edges again. Large people are
+   carried at half resolution.
+3. **Correct edges.** A [63k-parameter network](keyframe_lab/edge_net.py), trained on
+   823 more videos, corrects the outline that is shown. The uncorrected mask is carried
+   on, so corrections do not accumulate. People who are too small for the network are
+   left alone.
+4. **Remember.** Somebody the detector misses is carried on for up to two more calls,
+   but never across a cut.
+
+*Keyframe 2 fast* calls the detector on every fourth frame. *Keyframe 2 live* runs it in
+the background: a frame gets the carried mask at once, and the detection becomes the
+starting point of the next frame.
+
+### The earlier pipeline
+
+[This pipeline](keyframe_lab/eff.py) was the default before Keyframe 2, and several
+studies here used it. It has the same detector and rhythm. Its edge filter has radius 8,
+a [16k-parameter refiner](keyframe_lab/refiner_lite.py) trained on DAVIS corrects the
+edges, and there is no memory. If a scheduled detection loses a nonempty mask, it emits
+the empty result and runs YOLO once more on the next frame. A miss at frame 3 gives
+detector calls at frames 0, 3, **4**, 6 and 9.
 
 ### Recorded video
 
@@ -206,7 +205,7 @@ detection in the background and use it on a later input.
 
 ### NPU acceleration
 
-The detector and refiner use INT8 ONNX models through AMD's VitisAI execution
+The detector and the small networks use INT8 ONNX models through AMD's VitisAI execution
 provider. In [the original NPU investigation](docs/npu/README.md#getting-the-npu-to-agree-with-the-cpu),
 a direct INT8 export degraded two blocks. Keeping the attention and mask upsampling
 blocks in floating point recovered most of that loss. The CPU handles fallback
@@ -231,6 +230,11 @@ class assignment when scoring.
 
 ## Engineering decisions and trade-offs
 
+These were measured on the earlier pipeline. Keyframe 2 keeps the first three. It replaces
+the last two with its memory, and prevents the ghosts of the last row by noticing cuts: after
+[564 artificial cuts](docs/unseen/README.md#cuts) to scenes without people, it never showed
+anybody who was gone.
+
 | Decision | Evidence and cost |
 |---|---|
 | Warp between adjacent frames | In the [CPU sweep](docs/stage2/README.md), chaining at N=8 scored 0.714 IoU vs 0.530 for holding the last mask. A new person outside the crop can still be missed. |
@@ -245,10 +249,9 @@ class assignment when scoring.
   from fitting the refiner. They informed design choices, including the retry.
   Keyframe 2 was also tested on [83 new videos](docs/unseen/README.md), but only
   two of them show crowds.
-- **Lost subjects.** Flow cannot discover a new person and can carry a mask
-  through an occlusion or a cut between detector calls. A partial detection
-  does not trigger a retry. On `paragliding` the retry helped, but IoU was
-  still only 0.1774.
+- **Lost subjects.** Flow cannot discover a new person between detector calls.
+  Somebody who leaves or is hidden can be shown for up to two more calls. Only
+  sudden cuts were tested, not fades.
 - **Latency.** Every frame is processed, including late ones. A 30 fps input
   can build a queue. There is no webcam capture or frame dropping in this
   benchmark. [The webcam demo](scripts/live.py) uses the earlier Stage 3 CPU pipeline.
@@ -304,16 +307,17 @@ foreach ($size in 'x','m','n') {
     Invoke-WebRequest "https://github.com/ultralytics/assets/releases/download/v8.3.0/$filename" -OutFile "weights/$filename"
 }
 $calib = 'data/DAVIS/JPEGImages/480p/dance-twirl'
-python scripts/export_onnx.py --models m --imgsz 288 512 --quantize --npu --calib $calib
-# The smaller model is a comparison, used in the four-way benchmark and demo.
-python scripts/export_onnx.py --models n --imgsz 384 640 --quantize --npu --calib $calib
+python scripts/export_onnx.py --models m --imgsz 288 512 --quantize --npu-lean --calib $calib
+# The smaller model is only needed for comparisons.
+python scripts/export_onnx.py --models n --imgsz 384 640 --quantize --npu-lean --calib $calib
+# Studies of the earlier pipeline use exports made with --npu instead of --npu-lean.
 $seqs = (Import-Csv docs/stage2/sequences.csv | Where-Object kept -eq 'True').seq
 python scripts/cache_davis.py data/DAVIS --weights weights/yolo11x-seg.pt --seqs $seqs
 deactivate
 ```
 
 Create the [separate Windows ML environment](docs/laptop.md#2b-npu-windows-ml-no-ryzen-ai-installer-needed)
-for NPU inference. The [refiner weights](models/) are included. The first session
+for NPU inference. The [small networks](models/) are included. The first session
 for each ONNX file can take several minutes to compile. Subsequent runs reuse
 `runs/vitisai_cache`.
 
@@ -330,34 +334,43 @@ and on `main` ([workflow](.github/workflows/lint.yml)).
 
 ## Usage
 
-From the repository root, run the first entry in [the measured specs](docs/validation/specs.json).
+From the repository root:
 
 ```powershell
 .venv-npu\Scripts\Activate.ps1
-$specs = Get-Content -Raw docs/validation/specs.json | ConvertFrom-Json
-$spec = $specs[0] | ConvertTo-Json -Compress
-python scripts/run_npu_async.py data/DAVIS --spec $spec --details
+python scripts/run_npu_async.py data/DAVIS --details                    # Keyframe 2
+python scripts/run_npu_async.py data/DAVIS --details --setting live     # or fast
 ```
 
 Append `--seqs motocross-jump parkour` for a short check. Each run appends a JSON
 record to `runs/npu_async/results.jsonl`. Check that `providers` and
 `refiner_providers` list `VitisAIExecutionProvider` first. With `--details` the
-record includes per-clip IoU, actual detector calls, zero-based retry frames and
-validation metrics. `val_iou` on a subset only covers the validation clips you ran.
+record includes per-clip IoU, actual detector calls and validation metrics.
+`val_iou` on a subset only covers the validation clips you ran.
 
-For the every-frame baselines change the index to `1` for raw YOLO11m, `2` for
-YOLO11m with edge snapping, or `3` for YOLO11n. The [runner](scripts/run_npu_async.py)
-also supports recorded video and the earlier CPU experiments.
+On your own video, from Python:
 
-**Keyframe 2** uses an export of the same detector that needs less CPU time. Create it
-once in the main environment:
+```python
+from scripts.run_npu_async import build, keyframe2
 
-```powershell
-python scripts/export_onnx.py --models m --imgsz 288 512 --quantize --npu-lean --calib data/DAVIS/JPEGImages/480p/dance-twirl
+pipe, _ = build(keyframe2("live"), threads=1)
+for mask, info in pipe.run(frames):  # BGR images one after the other, about 854x480
+    ...  # mask: True where there is a person
+pipe.close()
 ```
 
-Then run the commands above with `docs/unseen/specs.json` instead. Index `0` is
-Keyframe 2, `1` the fast and `2` the live setting.
+The [earlier pipeline](#the-earlier-pipeline) and the every-frame baselines are in
+[these specs](docs/validation/specs.json): index `0` is the earlier Keyframe, `1` raw
+YOLO11m, `2` YOLO11m with edge snapping and `3` YOLO11n.
+
+```powershell
+$specs = Get-Content -Raw docs/validation/specs.json | ConvertFrom-Json
+$spec = $specs[0] | ConvertTo-Json -Compress
+python scripts/run_npu_async.py data/DAVIS --spec $spec --details
+```
+
+The [runner](scripts/run_npu_async.py) also supports recorded video and the earlier CPU
+experiments.
 
 ## Reproducing the results
 
@@ -393,8 +406,8 @@ and validation IoU from the [archived traces](docs/sched/deadline/all36_bestperf
 ## Documentation
 
 The earlier stages explain how the design evolved. Their measurements use the
-code and hardware of those experiments. The [current comparison](docs/validation/README.md)
-supersedes the Stage 7 headline numbers.
+code and hardware of those experiments. [New footage](docs/unseen/README.md) covers the
+current default.
 
 | Experiment | Question |
 |---|---|
@@ -409,10 +422,10 @@ supersedes the Stage 7 headline numbers.
 | [Stage 8](docs/sched/README.md) · [NPU test](docs/sched/live/README.md) | Does learning when to call the detector improve accuracy or reduce processing time? |
 | [Compute](docs/compute/README.md) | Can Keyframe beat the smaller model on accuracy, time, CPU and power? |
 | [Drone footage](docs/drone/README.md) | Can it stay on one person from a moving camera? |
-| [New footage](docs/unseen/README.md) | Do the results hold on videos it has never seen, and what fixes the gaps? |
+| [New footage: Keyframe 2](docs/unseen/README.md) | Do the results hold on videos it has never seen, and what fixes the gaps? |
 | [30 fps deadlines](docs/sched/deadline/README.md) | What fixes late masks, and where does motion rescue help? |
 | [Motion forecasting](docs/sched/forecast/README.md) | Can a model predict a speed increase before it happens? |
-| [Default validation](docs/validation/README.md) | What survives a controlled rerun with the fixes? |
+| [Earlier default](docs/validation/README.md) | What survives a controlled rerun with the fixes? |
 | [Laptop setup](docs/laptop.md) | How are the Windows execution providers configured? |
 
 ## References
