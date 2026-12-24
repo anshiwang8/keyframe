@@ -9,7 +9,9 @@ so this version turns the prediction into a small map of thresholds, scales that
 once. Input and output are sampled bilinearly in the box the pipeline carries anyway. Together
 that leaves a fraction of the CPU time around the network, which itself runs on the NPU.
 
-Trained by scripts/edge_net_train.py on DAVIS and YouTube-VOS training videos.
+Trained by scripts/edge_net_train.py on DAVIS and YouTube-VOS training videos. Somebody small in
+a wide box is only a few of the network's input pixels wide. It cannot judge such an outline and
+made crowds worse, so it acts only on people with enough of a core: see `EdgeNet.solid`.
 """
 
 from __future__ import annotations
@@ -40,9 +42,10 @@ def prepare(bgr, soft, size, band):
 
 
 class EdgeNet:
-    def __init__(self, run, size, band, providers=None):
+    def __init__(self, run, size, band, providers=None, core=0.4):
         """run: callable (1, 4, size, size) float32 -> (1, 1, size, size) change of the logit."""
         self.run, self.size, self.band, self.providers = run, size, band, providers
+        self.core = core
 
     @classmethod
     def load(cls, path, device="cpu", threads=1):
@@ -56,9 +59,28 @@ class EdgeNet:
             lambda x: sess.run(None, {"x": x})[0], meta["size"], meta["band"], sess.get_providers()
         )
 
+    def solid(self, soft, edge):
+        """`edge` around the people of whom a share of at least `core` lies further than the band
+        from their outline. None if there are none."""
+        inside = np.greater(soft, 0.5)
+        n, who = cv2.connectedComponents(inside.view(np.uint8), connectivity=8)
+        area = np.bincount(who[inside], minlength=n)
+        ok = np.bincount(who[inside & ~edge], minlength=n) >= self.core * area
+        ok[0] = False
+        if not ok.any():
+            return None
+        if ok[1:].all():
+            return edge
+        near = cv2.dilate(ok[who].view(np.uint8), _K, iterations=self.band)
+        return edge & near.view(bool)
+
     def threshold(self, bgr, soft):
-        """The value `soft` must exceed to count as inside, (size, size) float32 over the box."""
+        """The value `soft` must exceed to count as inside, (size, size) float32 over the box, or
+        None if one half is as good a guess as any."""
         x, edge = prepare(bgr, soft, self.size, self.band)
+        edge = self.solid(x[3], edge)
+        if edge is None:
+            return None
         out = np.full(edge.shape, 0.5, np.float32)
         d = self.run(x[None])[0, 0]
         out[edge] = 1 / (1 + np.exp(d[edge]))

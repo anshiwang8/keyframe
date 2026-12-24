@@ -1,12 +1,10 @@
-"""Keyframe with well-timed detector calls, a memory for people the detector misses, and a cheaper
-step in between.
+"""Keyframe 2: the same idea as `eff.EffPipeline`, with a better and cheaper step between looks.
 
-The same idea as `eff.EffPipeline`: a large detector on a few frames, DIS optical flow and an
-edge-aware filter carry its mask to the others. What differs (docs/unseen has the evidence):
+A large detector looks at every `every`-th frame. DIS optical flow and an edge-aware filter carry
+its mask to the others. What differs from the older pipeline (docs/unseen has the evidence):
 
-- **When to look.** Every frame spends `tick` plus the change of the picture around the people
-  (thumbnail.Scene, 1/8 resolution). A look is due when the sum passes `budget`, at the latest
-  after `longest` frames. A cut asks for one at once. Calm scenes get fewer calls than busy ones.
+- **Edges.** A small network corrects the outline of what is served on carried frames, unless the
+  people are too small for it (edge_net.py).
 - **Memory.** A detector misses people it saw a moment ago. Somebody a look no longer reports
   is carried on for up to `looks` looks before being given up, and the next look that finds the
   person clears the count. Only whole people count (see `_gone`). This replaces the retry of the
@@ -22,6 +20,10 @@ edge-aware filter carry its mask to the others. What differs (docs/unseen has th
   next frame waits for a detector that is still busy.
 - **Zoom** (optional). When everybody fits in part of the frame, a look covers only that part
   (zoom.crop_for), except that every `scan`-th look covers the whole frame.
+- **Rhythm.** A cut in the video asks for a look at once. Otherwise the rhythm is fixed. With a
+  `budget`, a look can come earlier: every frame then spends `tick` plus the change of the picture
+  around the people (thumbnail.Scene), and a look is due when the sum passes the budget. That was
+  no better than a fixed rhythm with as many calls, and worse in crowds, so it is off.
 """
 
 from __future__ import annotations
@@ -138,40 +140,39 @@ def moved(state, dx, dy, shape):
     return State(box, state.soft[part], s, missed)
 
 
-class AdaptivePipeline:
+class Keyframe2:
     def __init__(
         self,
         heavy,
         edges=None,
         *,
-        budget=64.0,
-        tick=6.0,
-        longest=8,
+        every=3,
         looks=2,
         background=False,
         compact_area=40_000,
-        edge_looks=True,
         zoom=False,
         scan=2,
         margin=(0.08, 8),
         snap=1e-3,
-        snap_r=8,
+        snap_r=4,
         snap_scale=4,
+        budget=None,
+        tick=6.0,
     ):
         """heavy: callable(frame) -> object with .mask (H, W) bool; with zoom=True also
         heavy.mask(frame, region) -> (H, W) bool. edges: optional edge_net.EdgeNet, applied to
-        what is served, never to what is carried on; edge_looks: also to fresh detections that
-        are served at once. budget: None looks every `longest` frames."""
-        if longest < 1 or looks < 0 or scan < 1:
-            raise ValueError("longest and scan start at 1, looks at 0")
+        what is served on carried frames, never to what is carried on. snap_r: radius of the
+        edge-aware filter in pixels; a wide one eats into people who are not much wider."""
+        if every < 1 or looks < 0 or scan < 1:
+            raise ValueError("every and scan start at 1, looks at 0")
         if budget is not None and not (np.isfinite(budget) and budget > 0):
-            raise ValueError("budget must be positive, or None for a fixed cadence")
+            raise ValueError("budget must be positive, or None for a fixed rhythm")
         if compact_area is not None and compact_area <= 0:
             raise ValueError("compact_area must be positive, or None")
         self.heavy, self.edges = heavy, edges
-        self.budget, self.tick, self.longest, self.looks = budget, tick, longest, looks
+        self.every, self.budget, self.tick, self.looks = every, budget, tick, looks
         self.background, self.compact_area = background, compact_area
-        self.zoom, self.scan, self.edge_looks = zoom, scan, edge_looks
+        self.zoom, self.scan = zoom, scan
         h, w = getattr(heavy, "in_hw", None) or (288, 512)
         self.aspect = w / h  # of the detector's input
         self.margin, self.snap, self.snap_r, self.snap_scale = margin, snap, snap_r, snap_scale
@@ -294,7 +295,7 @@ class AdaptivePipeline:
         return out
 
     def served(self, frame, state, fresh=False):
-        if self.edges is None or state.empty or (fresh and not self.edge_looks):
+        if self.edges is None or state.empty or fresh:
             return self.painted(state, frame.shape[:2])
         y0, y1, x0, x1 = (state.scale * v for v in state.box)
         limits = self.edges.threshold(frame[y0:y1, x0:x1], state.soft)
@@ -388,7 +389,7 @@ class AdaptivePipeline:
         """-> (look now, the picture was cut)"""
         if motion(x) >= 55 and x[7] > 0.65:
             return True, True
-        if age >= self.longest:
+        if age >= self.every:
             return True, False
         if self.budget is None:
             return False, False

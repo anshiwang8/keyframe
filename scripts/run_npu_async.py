@@ -210,14 +210,14 @@ def build(spec, threads, detector=None):
                 pass
 
         return Eff(), heavy
-    if mode == "adaptive":
-        from keyframe_lab.adaptive import AdaptivePipeline
+    if mode == "keyframe2":
         from keyframe_lab.edge_net import EdgeNet
+        from keyframe_lab.keyframe2 import Keyframe2
 
         edges = None
         if spec.get("edges"):
             edges = EdgeNet.load(spec["edges"], spec.get("edges_device", "npu"), threads=1)
-        return AdaptivePipeline(heavy, edges, **spec["settings"]), heavy
+        return Keyframe2(heavy, edges, **spec["settings"]), heavy
     if mode == "async":
         from keyframe_lab.npu_async import AsyncKeyframePipeline
 
@@ -328,7 +328,7 @@ def main():
                 "scored": len(clip_ious),
                 "iou": float(np.mean(clip_ious)) if clip_ious else None,
             }
-            if spec["mode"] in ("sync", "eff", "refresh", "adaptive"):
+            if spec["mode"] in ("sync", "eff", "refresh", "keyframe2"):
                 clips[s].update(detector_calls=keys, retry_frames=retries)
             if a.trace:
                 it = iter(clip_ious)
@@ -368,7 +368,7 @@ def main():
             res["val_frames"] = len(val_ious)
             res["val_iou"] = float(np.mean(val_ious))
             res["val_p10"] = float(np.quantile(val_ious, 0.1))
-        if spec["mode"] in ("sync", "eff", "refresh", "adaptive"):
+        if spec["mode"] in ("sync", "eff", "refresh", "keyframe2"):
             res["detector_calls"] = sum(c["detector_calls"] for c in clips.values())
             res["retries"] = sum(len(c["retry_frames"]) for c in clips.values())
     if hasattr(pipe, "accel_ms") and pipe.accel_ms:

@@ -1,4 +1,4 @@
-"""Mask accuracy on videos this project never used (keyframe_lab/ytvos.py), and on DAVIS.
+"""Mask accuracy on videos this project never used (keyframe_lab/ytvos.py, mots.py), and on DAVIS.
 
 Runs the pipelines of deadline_bench.py unchanged, with their NPU networks. Detections of whole
 frames come from the caches of unseen_cache.py, detections of crops are computed when a pipeline
@@ -17,12 +17,13 @@ from pathlib import Path
 
 import numpy as np
 
-from keyframe_lab import ytvos
+from keyframe_lab import mots, ytvos
 from keyframe_lab.masks import unpack
 
 BIG = "yolo11m-seg_288x512_int8_npu_lean@npu"
 SMALL = "yolo11n-seg_384x640_int8_npu_lean@npu"
 WEIGHTS = {k: f"weights/{k.removesuffix('@npu')}.onnx" for k in (BIG, SMALL)}
+RHYTHMS = ("Keyframe 2", "Keyframe 2 fast", "Every 6th frame")  # every 3rd, 4th and 6th frame
 
 
 def methods():
@@ -30,7 +31,7 @@ def methods():
     from scripts.deadline_bench import configs
 
     c = configs()
-    new = c["kf_adaptive"]
+    new = c["kf2"]
 
     def but(**changes):
         return dict(new, settings=dict(new["settings"], **changes))
@@ -40,18 +41,19 @@ def methods():
         "YOLO11m every frame": (BIG, None),
         "Balanced": (BIG, c["kf_balanced"]),
         "Fast": (BIG, c["kf_fast"]),
-        "Adaptive": (BIG, new),
-        "Live": (BIG, c["kf_live"]),
+        "Keyframe 2": (BIG, new),
+        "Keyframe 2 fast": (BIG, c["kf2_fast"]),
+        "Keyframe 2 live": (BIG, c["kf2_live"]),
         # what each part contributes
-        "Adaptive without edge network": (BIG, dict(new, edges=None)),
-        "Adaptive without memory": (BIG, but(looks=0)),
-        "Adaptive without zoom": (BIG, but(zoom=False)),
-        "Fixed every 3rd": (BIG, but(budget=None, longest=3)),
-        "Fixed every 4th": (BIG, but(budget=None, longest=4)),
-        "Fixed every 6th": (BIG, but(budget=None, longest=6)),
+        "Keyframe 2 without edge network": (BIG, dict(new, edges=None)),
+        "Keyframe 2 without memory": (BIG, but(looks=0)),
+        "Keyframe 2 without zoom": (BIG, but(zoom=False)),
+        # calls timed by the change of the picture, and a sparser fixed rhythm to compare with
+        "Timed calls": (BIG, but(budget=64, every=8)),
+        "Every 6th frame": (BIG, but(every=6)),
         # the every-frame references with the same help
-        "YOLO11n every frame, all additions": (SMALL, but(budget=None, longest=1)),
-        "YOLO11m every frame, all additions": (BIG, but(budget=None, longest=1)),
+        "YOLO11n every frame, with memory and zoom": (SMALL, but(every=1)),
+        "YOLO11m every frame, with memory and zoom": (BIG, but(every=1)),
     }
 
 
@@ -77,13 +79,16 @@ class Detector:
 
 
 def load(part, name):
-    """-> frames, {detector: masks}, {frame: label}"""
-    if part in ("dev", "test"):
+    """-> frames, {detector: masks}, {frame: label}, {frame: pixels to ignore} or None"""
+    if part in ("dev", "test", "mots"):
+        root = Path("runs/mots" if part == "mots" else "runs/ytvos") / name
         masks = {}
         for k in (BIG, SMALL):
-            with np.load(Path("runs/ytvos") / name / f"{k}.npz") as z:
+            with np.load(root / f"{k}.npz") as z:
                 masks[k] = unpack(z["masks"], int(z["width"]))
-        return ytvos.load_frames(name), masks, ytvos.load_labels(name)
+        if part == "mots":
+            return mots.load_frames(name), masks, *mots.load_labels(name)
+        return ytvos.load_frames(name), masks, ytvos.load_labels(name), None
     from keyframe_lab.cache import MaskCache
     from keyframe_lab.davis import jpeg_dir, load_ids, person_gt
     from keyframe_lab.video import load_frames
@@ -92,7 +97,7 @@ def load(part, name):
     masks = {k: MaskCache.load(root / f"{k}.npz").masks for k in (BIG, SMALL)}
     who = MaskCache.load(root / "yolo11x-seg.npz").masks  # which labelled objects are people
     label = person_gt(load_ids("data/DAVIS", name), who, 0.5).mask
-    return load_frames(str(jpeg_dir("data/DAVIS", name))), masks, dict(enumerate(label))
+    return load_frames(str(jpeg_dir("data/DAVIS", name))), masks, dict(enumerate(label)), None
 
 
 def clips(part):
@@ -100,19 +105,24 @@ def clips(part):
         from scripts.sched_live_check import clips as davis
 
         return davis()[part == "val"]
+    if part == "mots":
+        return mots.videos()
     kept = json.loads(Path("runs/ytvos/kept.json").read_text())
     return [v for v in ytvos.videos(part) if v in kept]
 
 
-def score(outputs, labels):
-    """outputs: (mask, called, waited for the call) per frame."""
+def score(outputs, labels, ignore=None):
+    """outputs: (mask, called, waited for the call) per frame. ignore: pixels of a frame that
+    count neither for nor against a mask."""
     iou, stray = {}, {}
     for t, y in labels.items():
         m = outputs[t][0]
+        if ignore is not None:
+            m, y = m & ~ignore[t], y & ~ignore[t]
         if y.any():
-            iou[t] = float(np.logical_and(m, y).sum() / np.logical_or(m, y).sum())
+            iou[t] = round(float(np.logical_and(m, y).sum() / np.logical_or(m, y).sum()), 5)
         else:
-            stray[t] = float(m.mean())
+            stray[t] = round(float(m.mean()), 5)
     return dict(
         iou=iou,
         stray=stray,  # share of the frame marked although no labelled person is in it
@@ -139,7 +149,7 @@ def run(a):
         done = {json.loads(x)["clip"] for x in a.out.read_text().splitlines()}
     todo = [c for c in clips(a.part) if c not in done]
     for i, name in enumerate(todo):
-        frames, masks, labels = load(a.part, name)
+        frames, masks, labels, ignore = load(a.part, name)
         for k, s in seg.items():
             s.bind(frames, masks[k])
         row = dict(part=a.part, clip=name, frames=len(frames), methods={})
@@ -151,7 +161,7 @@ def run(a):
                     (m, i["keyframe"], i["keyframe"] and not i.get("deferred", False))
                     for m, i in pipes[k].run(frames)
                 ]
-            row["methods"][k] = score(out, labels)
+            row["methods"][k] = score(out, labels, ignore)
         with a.out.open("a") as f:
             f.write(json.dumps(row) + "\n")
         print(f"{i + 1}/{len(todo)} {name}", flush=True)
@@ -219,29 +229,28 @@ def report(a):
         q = np.concatenate([list(r["methods"][k]["iou"].values()) for r in rows])
         s = [v for r in rows for v in r["methods"][k]["stray"].values()]
         print(
-            f"{k:36s} IoU {p[:, 0].sum() / p[:, 1].sum():.4f}  per clip {np.mean(p[:, 0] / p[:, 1]):.4f}"
+            f"{k:42s} IoU {p[:, 0].sum() / p[:, 1].sum():.4f}  per clip {np.mean(p[:, 0] / p[:, 1]):.4f}"
             f"  worst tenth {np.quantile(q, 0.1):.3f}  calls/frame {p[:, 2].sum() / p[:, 3].sum():.3f}"
             f"  waits {100 * p[:, 4].sum() / p[:, 3].sum():.1f}%  stray {100 * np.mean(s or [0]):.2f}%"
         )
-    refs = ("YOLO11n every frame", "YOLO11m every frame", "Balanced", "Adaptive")
+    refs = ("YOLO11n every frame", "YOLO11m every frame", "Balanced", "Keyframe 2")
     for b in refs:
         print("minus", b)
         for k in names:
-            if k != b and b in names and (b != "Adaptive" or k.startswith(("Adaptive ", "Live"))):
+            if k != b and b in names and (b != "Keyframe 2" or k.startswith("Keyframe 2 ")):
                 d, lo, hi, u, v = difference(rows, k, b)
-                print(f"  {k:36s} {d:+.4f} [{lo:+.4f}, {hi:+.4f}]  better {u}, worse {v}")
-    fixed = [k for k in names if k.startswith("Fixed")]
-    if len(fixed) > 1:
+                print(f"  {k:42s} {d:+.4f} [{lo:+.4f}, {hi:+.4f}]  better {u}, worse {v}")
+    if "Timed calls" in names:
         print(
-            "Adaptive minus fixed cadence at the same calls: %+.4f [%+.4f, %+.4f]"
-            % matched(rows, "Adaptive", fixed)
+            "Timed calls minus a fixed rhythm with as many calls: %+.4f [%+.4f, %+.4f]"
+            % matched(rows, "Timed calls", RHYTHMS)
         )
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("action", choices=["run", "report"])
-    p.add_argument("--part", choices=["dev", "test", "train", "val"])
+    p.add_argument("--part", choices=["dev", "test", "mots", "train", "val"])
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--only", nargs="+")
     a = p.parse_args()
