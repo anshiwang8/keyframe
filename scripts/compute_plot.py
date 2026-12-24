@@ -95,7 +95,7 @@ def unseen():
         "kf2_fast": (iou("Keyframe 2 fast"), "2 fast", NEW, "o", BELOW),
         "kf2_live": (iou("Keyframe 2 live"), "2 live", NEW, "o", RIGHT),
     }
-    cost = summary([UNSEEN / "energy1.jsonl", UNSEEN / "energy2.jsonl"])["configs"]
+    cost = summary([UNSEEN / f"energy{i}.jsonl" for i in (1, 2, 3)])["configs"]
     limits = {}
     for key in TITLES:
         x = [cost[k][key] for k in points]

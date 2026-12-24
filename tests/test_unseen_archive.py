@@ -15,6 +15,8 @@ from scripts.unseen_study import RHYTHMS, difference, matched, pooled, score
 
 DOCS = Path(__file__).resolve().parents[1] / "docs/unseen"
 README = (DOCS / "README.md").read_text(encoding="utf-8")
+WORDS = " ".join(README.split())
+ENERGY = [DOCS / f"energy{i}.jsonl" for i in (1, 2, 3)]  # the third ran with the final code
 # name in the tables: (method of unseen_study.py, configuration of deadline_bench.py)
 NAMES = {
     "YOLO11n every frame": ("YOLO11n every frame", "n_lean"),
@@ -58,6 +60,12 @@ def says(cell, *values):
             cell,
             values,
         )
+
+
+def quoted(pattern):
+    """The numbers of the only place in the text that matches."""
+    (found,) = re.findall(pattern, WORDS)
+    return found
 
 
 def rows(name):
@@ -155,9 +163,8 @@ def test_live_waits_for_the_detector_only_when_it_must(test):
 
 
 def test_costs():
-    paths = [DOCS / f"energy{i}.jsonl" for i in (1, 2)]
-    s = summary(paths)
-    assert (s["blocks"], s["clips"], s["frames"], s["cpu_blocks"]) == (216, 36, 14460, 216)
+    s = summary(ENERGY)
+    assert (s["blocks"], s["clips"], s["frames"], s["cpu_blocks"]) == (324, 36, 21690, 324)
     t = table("30 fps, plugged in")
     assert list(t) == list(NAMES)
     for name, cells in t.items():
@@ -172,32 +179,98 @@ def test_costs():
         for cell, what in zip(cells, ("added_w", "cpu_ms"), strict=True):
             d, lo, hi, _ = s[what][f"{a} - {b}"]
             says(cell, d, lo, hi)
-    words = " ".join(README.split())
-    saved = r"(\d+)% less time, (\d+)% less CPU time and (\d+)% less added power"
-    pairs = [("kf2", "n_lean"), ("kf2", "m_lean")]
-    fast = re.findall(r"\*\*Fast\*\* saves (\d+)%, (\d+)% and (\d+)% against YOLO11n", words)
-    for texts, (a, b) in zip([*re.findall(saved, words), *fast], [*pairs, ("kf2_fast", "n_lean")]):
+    c = s["configs"]
+    both = r"(\d+)% less time, (\d+)% less CPU time and (\d+)% less added power"
+    against_n, against_m = re.findall(both, WORDS)
+    fast = quoted(r"\*\*Fast\*\* saves (\d+)%, (\d+)% and (\d+)% against YOLO11n")
+    for texts, a, b in (
+        (against_n, "kf2", "n_lean"),
+        (against_m, "kf2", "m_lean"),
+        (fast, "kf2_fast", "n_lean"),
+    ):
         for text, k in zip(texts, ("step_ms", "cpu_ms", "added_w"), strict=True):
-            says(text, 100 * (1 - s["configs"][a][k] / s["configs"][b][k]))
-    quiet = summary(paths[1:])["configs"]
-    (said,) = re.findall(r"In it YOLO11n took (.*?), as in the .*? Keyframe 2 took (.*?W)\.", words)
-    for text, k in zip(said, ("n_lean", "kf2"), strict=True):
-        says(text.replace("YOLO11n", ""), *(quiet[k][x] for x in ("step_ms", "cpu_ms", "added_w")))
-    # the masks and calls that were timed are the ones that were scored
+            says(text, 100 * (1 - c[a][k] / c[b][k]))
+    less = quoted(r"more accurate everywhere, with (\d+)% less CPU time")
+    says(less, 100 * (1 - c["kf2"]["cpu_ms"] / c["kf_balanced"]["cpu_ms"]))
+    says(
+        quoted(r"it takes (\d+)% less time and a little"),
+        100 * (1 - c["kf2_live"]["step_ms"] / c["n_lean"]["step_ms"]),
+    )
+    live_w, live_cpu = (s[k]["kf2_live - n_lean"] for k in ("added_w", "cpu_ms"))
+    assert live_w[2] < 0 < live_cpu[2]  # power is certainly lower, CPU time is not
+    live, small = quoted(r"arrive within (\d+) ms, against (\d+) ms")
+    says(live, c["kf2_live"]["p95_ms"])
+    says(small, c["n_lean"]["p95_ms"])
+    t = table("Session")
+    assert list(t) == ["1", "2", "3"]
+    for path, (busy, *cells) in zip(ENERGY, t.values(), strict=True):
+        one = summary([path])
+        says(busy, one["background"])
+        for cell, k in zip(cells, ("n_lean", "kf2"), strict=True):
+            says(cell, *(one["configs"][k][x] for x in ("step_ms", "cpu_ms", "added_w")))
+
+
+def test_the_final_code_was_timed_and_scored_with_the_same_masks():
     scored = {r["clip"]: r["methods"] for r in rows("val")}
     seen = 0
-    for r in (json.loads(x) for p in paths for x in p.read_text().splitlines()):
+    for r in rows("energy3"):
         for method, k in NAMES.values() if r["val"] else ():
             want = scored[r["clip"]][method]
             assert r["runs"][k]["iou"] == pytest.approx(list(want["iou"].values()), abs=1.1e-5)
             assert r["runs"][k]["calls"] == len(want["calls"])
             seen += 1
-    assert seen == 2 * 3 * 8 * len(NAMES)
+    assert seen == 3 * 8 * len(NAMES)
+
+
+def test_accuracy_quoted_in_the_text(test, crowds):
+    val = rows("val")
+
+    def behind(part, k):
+        return mean_iou(part, "Keyframe 2") - mean_iou(part, k)
+
+    davis, crowd = quoted(r"It loses (\S+) on the DAVIS clips, .*? and (\S+) in crowds\.")
+    says(davis, behind(val, "Keyframe 2 fast"))
+    says(crowd, behind(crowds, "Keyframe 2 fast"))
+    most = max(behind(p, "Keyframe 2 live") for p in (test, val, crowds))
+    says(quoted(r"It costs up to (\S+) of accuracy"), most)
+    says(quoted(r"Live is (\S+) behind Keyframe 2 on the DAVIS"), behind(val, "Keyframe 2 live"))
+    k = "Keyframe 2 without edge network"
+    own, lo, hi = quoted(r"Keyframe 2 scores (\S+) on them, which is level .*?\((\S+) to (\S+)\)")
+    says(own, mean_iou(test, k))
+    says(f"{lo} {hi}", *difference(test, k, "YOLO11m every frame")[1:3])
+    big = "YOLO11m every frame, with memory and zoom"
+    davis, crowd = quoted(r"On DAVIS and in crowds it stays (\S+) and (\S+) behind")
+    says(davis, -behind(val, big))
+    says(crowd.rstrip("."), -behind(crowds, big))
+    looks = sum(len(r["methods"]["Keyframe 2"]["calls"]) for r in test)
+    says(quoted(r"in Keyframe 2's (\S+) calls on the new clips"), looks)
+    marked = quoted(r"Keyframe 2 marks (\S+)% of the picture and YOLO11m (\S+)%")
+    for text, k in zip(marked, ("Keyframe 2", "YOLO11m every frame"), strict=True):
+        says(text, 100 * np.mean([v for r in test for v in r["methods"][k]["stray"].values()]))
+
+
+def test_nobody_stays_on_screen_after_a_cut():
+    a = json.loads((DOCS / "cuts.json").read_text())
+    t = table("After a cut to a scene without people")
+    assert list(t) == list(a["shown"]) and len(t) == 4
+    for name, cells in t.items():
+        says(cells[0], np.mean(a["shown"][name]))
+        says(cells[1], max(a["shown"][name]))
+    (cuts,) = {len(v) for v in a["shown"].values()}
+    says(quoted(r"at every phase of the rhythm, (\d+) cuts in all"), cuts)
+    main = (DOCS.parents[1] / "README.md").read_text(encoding="utf-8")
+    assert f"[{cuts} artificial cuts](docs/unseen/README.md#cuts)" in main
+    r = a["rule"]
+    share, flagged, ordinary = quoted(r"noticed (\S+)% of 20,000 .*? took (\S+) of (\S+) ordinary")
+    assert r["cuts"] == 20_000
+    says(share, 100 * r["noticed"] / r["cuts"])
+    says(flagged, sum(map(len, r["flagged"].values())))
+    says(ordinary, r["ordinary"])
 
 
 def test_the_tables_of_the_main_readme(test, crowds):
     text = (DOCS.parents[1] / "README.md").read_text(encoding="utf-8")
-    cost = summary([DOCS / "energy1.jsonl", DOCS / "energy2.jsonl"])["configs"]
+    cost = summary(ENERGY)["configs"]
     t = table("81 new clips for accuracy, 36 clips for cost", text)
     assert len(t) == 5
     for name, cells in t.items():
@@ -232,24 +305,36 @@ def test_the_videos_show_the_archived_runs():
             assert trace["keyframes"] == want["calls"]
 
 
-def test_the_first_version():
+def test_the_earlier_versions(test):
     """Per clip: sum of IoU, labelled frames, calls, frames."""
-    old = json.loads((DOCS / "first_version.json").read_text())
+    earlier = json.loads((DOCS / "earlier_versions.json").read_text())
+
+    def total(version, part, method):
+        assert len(earlier[version][part]) == dict(test=81, val=8, mots=4)[part]
+        return np.sum([c[method] for c in earlier[version][part].values()], 0)
+
     t = table("Mask IoU")
+    final = t.pop("Keyframe 2, final")
+    for part, cells in ((test, final[:2]), (rows("mots"), final[2:])):
+        says(cells[0], mean_iou(part, "Keyframe 2"))
+        says(cells[1], calls(part, "Keyframe 2"))
     names = {
+        "YOLO11n every frame": "YOLO11n every frame",
+        "YOLO11m every frame": "YOLO11m every frame",
         "Keyframe balanced": "Balanced",
         "First version": "Adaptive",
-        "First version without the edge network": None,
+        "First version without the edge network": "Adaptive without edge network",
     }
-    says(t.pop("Keyframe 2, final")[0], mean_iou(rows("test"), "Keyframe 2"))
-    assert {"YOLO11n every frame", "YOLO11m every frame", *names} == set(t)
+    assert list(t) == list(names)
     for name, cells in t.items():
-        k = names.get(name, name) or "Adaptive without edge network"
-        for part, iou, rate in (("test", 0, 1), ("mots", 2, 3)):
-            x = np.sum([c[k] for c in old[part].values()], 0)
-            says(cells[iou], x[0] / x[1])
-            says(cells[rate], x[2] / x[3])
-    assert len(old["test"]) == 81 and len(old["mots"]) == 4
+        for part, cell in (("test", cells[:2]), ("mots", cells[2:])):
+            x = total("first", part, names[name])
+            says(cell[0], x[0] / x[1])
+            says(cell[1], x[2] / x[3])
+    before, after = quoted(r"moved Keyframe 2 on the 81 clips from (\S+) to (\.\d+)")
+    x = total("second", "test", "Keyframe 2")
+    says(before, x[0] / x[1])
+    says(after, mean_iou(test, "Keyframe 2"))
 
 
 def test_timed_calls_are_no_better(test):
@@ -265,13 +350,11 @@ def test_timed_calls_are_no_better(test):
         says(t[name][1], *matched(part, "Timed calls", RHYTHMS))
     by_age, _, gains = limits(json.loads((DOCS / "timing.json").read_text()))
     best, honest = zip(*gains.values())
-    assert f"{min(honest):.3f}" == f"{max(honest):.3f}"
-    words = " ".join(README.split())
-    ((most, other),) = re.findall(
-        r"gains at most (\S+) over .*? the other half, it gains (\S+)\. ", words
+    most, low, high = quoted(
+        r"gains at most (\S+) over .*? the other half, it gains (\S+) to (\S+)\. "
     )
     says(most, max(best))
-    says(other, max(honest))
+    says(f"{low} {high}", min(honest), max(honest))
 
 
 def test_scoring_counts_every_labelled_frame_once():

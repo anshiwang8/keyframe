@@ -2,6 +2,9 @@
 
 [Project overview](../../README.md) · [Run configurations](specs.json) · [Battery trace and per-clip scores](energy.json) · [Reproduction](#reproduce-the-checks)
 
+> This page covers the pipeline that was the default before
+> [Keyframe 2](../unseen/README.md).
+
 We evaluated a crop-size correction to DIS and a one-frame detection retry on the
 same laptop used for Stage 7. We also reran the two YOLO11m controls and a smaller
 YOLO11n control in one battery session. None of the 12 runs was discarded.

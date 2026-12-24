@@ -2,6 +2,8 @@
 IoU vs DAVIS hand labels, peak memory, CPU use. No caches for the pipeline itself; the cached
 yolo11x-seg@640 masks are only used to pick which DAVIS objects are people (as in run_lean.py).
 
+    # Keyframe 2, the default (docs/unseen/specs.json); --setting fast or live for its variants
+    python scripts/run_npu_async.py data/DAVIS --details
     # NPU keyframes (Windows ML VitisAI EP, .venv-npu), DIS on CPU in parallel
     python scripts/run_npu_async.py data/DAVIS --spec '{"mode":"async","heavy":"weights/yolo11m-seg_384x640_int8_fup.onnx","device":"npu","n":3}'
     # live-camera variant (no look-ahead, late keyframes caught up through flows), frames paced
@@ -37,6 +39,14 @@ from keyframe_lab.masks import iou  # noqa: E402
 from keyframe_lab.video import load_frames  # noqa: E402
 
 REF = "yolo11x-seg"
+SETTINGS = ("standard", "fast", "live")  # the entries of docs/unseen/specs.json, in this order
+
+
+def keyframe2(setting="standard"):
+    """The spec of Keyframe 2, for `build`. fast: a detector call on every fourth frame instead of
+    every third. live: the detector runs in the background and no frame waits for it."""
+    specs = json.loads((ROOT / "docs/unseen/specs.json").read_text(encoding="utf-8"))
+    return specs[SETTINGS.index(setting)]
 
 
 def peak_mb():
@@ -235,7 +245,8 @@ def build(spec, threads, detector=None):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("davis_root")
-    p.add_argument("--spec", required=True)
+    p.add_argument("--spec", help="JSON of another configuration (default: Keyframe 2)")
+    p.add_argument("--setting", choices=SETTINGS, help="of Keyframe 2 (default: standard)")
     p.add_argument(
         "--seqs", nargs="*", help="default: the 36 kept clips in docs/stage2/sequences.csv"
     )
@@ -258,7 +269,9 @@ def main():
         help="include per-frame latency, IoU and scheduler diagnostics (paced --details)",
     )
     a = p.parse_args()
-    spec = json.loads(a.spec)
+    if a.spec and a.setting:
+        p.error("--setting belongs to Keyframe 2, not to a --spec")
+    spec = json.loads(a.spec) if a.spec else keyframe2(a.setting or "standard")
     if a.trace and not (a.details and spec.get("pace_fps")):
         p.error("--trace requires --details and a paced spec")
     val = set(split(a.davis_root, "val")) if a.details else set()
