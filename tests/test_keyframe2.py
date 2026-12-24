@@ -9,7 +9,7 @@ import pytest
 from keyframe_lab import scratch
 from keyframe_lab.edge_net import EdgeNet, prepare
 from keyframe_lab.eff import EffChained, EffPipeline
-from keyframe_lab.keyframe2 import Keyframe2, State, moved
+from keyframe_lab.keyframe2 import Keyframe2, State, is_cut, moved, thumbnail
 from keyframe_lab.models import SegResult
 from keyframe_lab.zoom import crop_for
 
@@ -21,14 +21,21 @@ def texture(h=H, w=W, seed=1):
     return cv2.GaussianBlur(rng.integers(0, 255, (h, w, 3), dtype=np.uint8), (0, 0), 3)
 
 
+def landscape(seed, h=H, w=W):
+    """A picture with large bright and dark areas, like a real scene and unlike `texture`."""
+    big = np.random.default_rng(seed).random((h, w)).astype(np.float32)
+    big = cv2.normalize(cv2.GaussianBlur(big, (0, 0), 20), None, 20, 200, cv2.NORM_MINMAX)
+    return (big[..., None] + texture(h, w, seed) / 5).astype(np.uint8)
+
+
 def disc(cx, cy, r, h=H, w=W):
     y, x = np.ogrid[:h, :w]
     return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
 
 
-def scene(n, people, h=H, w=W, seed=1):
+def scene(n, people, h=H, w=W, seed=1, back=None):
     """`people`: (x, y, radius, dx) of textured discs over a still background. -> frames, masks"""
-    back, coat = texture(h, w, seed), 255 - texture(h, w, seed + 1) // 2
+    back, coat = texture(h, w, seed) if back is None else back, 255 - texture(h, w, seed + 1) // 2
     frames, masks = [], []
     for t in range(n):
         f, one = back.copy(), []
@@ -197,8 +204,8 @@ def test_timed_calls_are_rarer_in_calm_scenes():
 
 
 def test_a_cut_is_looked_at_at_once():
-    still, masks = scene(5, [(160, 90, 40, 0)])
-    other = [f // 6 for f in scene(6, [(160, 90, 40, 0)])[0]]
+    still, masks = scene(5, [(160, 90, 40, 0)], back=landscape(1))
+    other = scene(6, [], back=landscape(2) // 6)[0]
     for t, f in enumerate(other):
         f[0, 0] = 100 + t
     seen = union(masks) + [np.zeros((H, W), bool)] * 6
@@ -206,6 +213,41 @@ def test_a_cut_is_looked_at_at_once():
     rows = play(Keyframe2(Detector(cut, seen), every=8), cut)
     assert rows[5][1]["keyframe"] and rows[5][1]["cut"]
     assert not rows[5][0].any()  # nobody is carried across a cut
+
+
+@pytest.mark.parametrize("background", [False, True])
+def test_nobody_is_remembered_across_a_cut_between_equally_bright_scenes(background):
+    before, both = scene(7, [(160, 90, 40, 0)], back=landscape(1))
+    after, _ = scene(9, [], back=landscape(3))
+    assert abs(np.mean(before[-1]) - np.mean(after[0])) < 20
+    for f in after:
+        f[0, 1] = 200  # so that all frames differ
+    seen = union(both) + [np.zeros((H, W), bool)] * 9
+    pipe = Keyframe2(Detector(before + after, seen), every=3, looks=2, background=background)
+    rows = play(pipe, before + after)
+    assert [t for t, (_, i) in enumerate(rows) if i["cut"]] == [7]
+    assert not rows[7][1]["deferred"]  # the first picture of the new scene waits for the detector
+    assert rows[6][0].any() and not any(m.any() for m, _ in rows[7:])
+
+
+def test_what_counts_as_a_cut():
+    wide = cv2.cvtColor(texture(H, 3 * W, seed=5), cv2.COLOR_BGR2GRAY)
+    wide = cv2.GaussianBlur(wide, (0, 0), 6)
+    wide = cv2.normalize(wide, None, 0, 255, cv2.NORM_MINMAX)
+    a, b, other = (thumbnail(wide[:, x : x + W]) for x in (0, 48, 2 * W))
+    assert np.mean(cv2.absdiff(a, b) > 15) > 0.5  # a pan by 48 pixels changes most of the picture
+    for past in ([a], [a, a], [a, a, a]):
+        assert not is_cut(b, past) and not is_cut(a, past)
+        assert is_cut(other, past) and is_cut(np.zeros_like(a), past) and is_cut(255 - a, past)
+        dimmed = (a * 0.6).astype(np.uint8)
+        assert not is_cut(dimmed, past)  # the light went down, the scene is the same
+    # Where every picture is unlike the one before, one more is not a cut.
+    flicker = [thumbnail(cv2.cvtColor(landscape(s), cv2.COLOR_BGR2GRAY)) for s in (0, 2, 3, 5)]
+    assert is_cut(flicker[0], flicker[1:2]) and not is_cut(flicker[0], flicker[1:])
+    for size in ((2, 2), (2, 11), (6, 8)):  # thumbnails of very small frames
+        noise = (np.arange(np.prod(size)).reshape(size) * 9 % 251).astype(np.uint8)
+        assert is_cut(np.full(size, 200, np.uint8), [noise] * 3) in (True, False)
+        assert not is_cut(noise, [noise] * 3)
 
 
 def test_with_timed_calls_an_empty_picture_is_checked_every_third_frame():

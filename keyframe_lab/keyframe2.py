@@ -20,8 +20,8 @@ its mask to the others. What differs from the older pipeline (docs/unseen has th
   next frame waits for a detector that is still busy.
 - **Zoom** (optional). When everybody fits in part of the frame, a look covers only that part
   (zoom.crop_for), except that every `scan`-th look covers the whole frame.
-- **Rhythm.** A cut in the video asks for a look at once. Otherwise the rhythm is fixed. With a
-  `budget`, a look can come earlier: every frame then spends `tick` plus the change of the picture
+- **Rhythm.** A cut in the video (see `is_cut`) asks for a look at once, and nobody is carried or
+  remembered across it. Otherwise the rhythm is fixed. With a `budget`, a look can come earlier: every frame then spends `tick` plus the change of the picture
   around the people (thumbnail.Scene), and a look is due when the sum passes the budget. That
   gained at most .003 over a fixed rhythm with as many calls, and it calls least in crowds, where
   a mask ages fastest. So it is off.
@@ -38,7 +38,7 @@ import numpy as np
 from . import scratch
 from .eff import _unit, guided_filter
 from .flow import PRESETS, dis_flow
-from .thumbnail import Scene, motion
+from .thumbnail import Scene
 from .zoom import crop_for
 
 MIN_COMPACT_SIDE = 64  # a thinner box stays at full resolution
@@ -93,6 +93,31 @@ def window(img, box, scale=1):
     if scale == 1:
         return part
     return cv2.resize(part, (box[3] - box[2], box[1] - box[0]), interpolation=cv2.INTER_AREA)
+
+
+def alike(thumb, before, reach=8):
+    """Correlation of two thumbnails at the shift of up to `reach` pixels (64 of the frame) that
+    fits best: close to 1 for neighbouring frames, also when the camera moves."""
+    h, w = thumb.shape
+    m = min(reach, h // 4, w // 4)
+    middle = cv2.blur(before, (5, 5))[m : h - m, m : w - m]
+    return float(cv2.matchTemplate(cv2.blur(thumb, (5, 5)), middle, cv2.TM_CCOEFF_NORMED).max())
+
+
+def is_cut(thumb, past):
+    """Whether the video was cut right before `thumb`. past: the thumbnails of up to three frames
+    before it, the latest first, none from before an earlier cut.
+
+    More than half of the picture must have changed, and it must be clearly less like its
+    predecessor than the pictures before were like theirs. Very fast motion and flashes make
+    neighbouring pictures unlike each other too, but rarely from one frame to the next."""
+    changed = cv2.compare(cv2.absdiff(thumb, past[0]), 15, cv2.CMP_GT)
+    if 2 * cv2.countNonZero(changed) <= changed.size:
+        return False
+    now = alike(thumb, past[0])
+    if now >= 0.8:
+        return False
+    return now < min((alike(a, b) for a, b in zip(past, past[1:])), default=0.75) - 0.2
 
 
 def leap(state, thumb, previous, gate=12, reach=8, better=0.4):
@@ -313,7 +338,7 @@ class Keyframe2:
         state: the carried mask, or None to start afresh. It belongs to `frame` itself when
         `anchor` is None, else to the previous frame with grey image `anchor`; it is then
         only brought up to date if the detector seems to have missed somebody.
-        Returns (new state, scene for the scheduler, region or None)."""
+        Returns (new state, scene for a `budget` or None, region or None)."""
         shape, region = g.shape, None
         before = None
         if state is not None and not state.empty:
@@ -326,6 +351,8 @@ class Keyframe2:
         new = self._detected(raw, g)
         if before is not None and self.looks:
             new = self._remember(new, raw, before, state, g, anchor)
+        if self.budget is None:
+            return new, None, region
         mask = self.painted(new, shape)  # sampled at the centers of the thumbnail's pixels
         small = mask[4::8, 4::8][: thumb.shape[0], : thumb.shape[1]].astype(np.uint8)
         return new, Scene(thumb, small), region
@@ -386,17 +413,16 @@ class Keyframe2:
         return State((y0, y1, x0, x1), soft[y0:y1, x0:x1].copy(), 1, marks[y0:y1, x0:x1].copy())
 
     # ------------------------------------------------------------------ the loop
-    def _due(self, x, age):
-        """-> (look now, the picture was cut)"""
-        if motion(x) >= 55 and x[7] > 0.65:
-            return True, True
-        if age >= self.every:
-            return True, False
+    def _due(self, scene, thumb, previous, age):
+        """Whether to look now although the video was not cut."""
         if self.budget is None:
-            return False, False
+            return age >= self.every
+        x = scene.features(thumb, previous, age)
+        if age >= self.every:
+            return True
         if not x[1]:  # nobody in the picture
-            return age >= 3, False
-        return age >= 2 and self.tick * age + x[11] > self.budget, False
+            return age >= 3
+        return age >= 2 and self.tick * age + x[11] > self.budget
 
     def run(self, frames):
         """Yield (mask, info) per frame. info: ms (work on the calling thread), keyframe (a look
@@ -406,6 +432,7 @@ class Keyframe2:
         else 0), look_ms (what that look took on its thread), wait_ms (spent waiting for it)."""
         state = scene = anchor = previous = pending = region = None
         last = since_whole = 0
+        past = []  # thumbnails of the last three frames since a cut, the latest first
         try:
             for t, frame in enumerate(frames):
                 t0 = time.perf_counter()
@@ -418,10 +445,9 @@ class Keyframe2:
                     state, scene, region, look = pending.result()
                     pending, lag, wait = None, t - last, (time.perf_counter() - t0) * 1e3
                     since_whole = since_whole + 1 if region is not None else 0
-                age, cut = t - last, False
-                fire = state is None
-                if not fire:
-                    fire, cut = self._due(scene.features(thumb, previous, age), age)
+                age = t - last
+                cut = state is not None and is_cut(thumb, past)
+                fire = state is None or cut or self._due(scene, thumb, previous, age)
                 block = fire and (state is None or cut or not self.background)
                 everywhere = since_whole >= self.scan - 1
                 if block:
@@ -449,7 +475,7 @@ class Keyframe2:
                     pending = self._pool.submit(
                         self._timed_look, scratch.copy(frame), g, thumb, state, None, everywhere
                     )
-                anchor, previous = g, thumb
+                anchor, previous, past = g, thumb, [thumb, *([] if cut else past[:2])]
                 info["ms"] = (time.perf_counter() - t0) * 1e3
                 yield out, info
         finally:  # the last look still ran: let its errors surface before the next clip
