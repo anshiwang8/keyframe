@@ -10,8 +10,26 @@ from pathlib import Path
 
 from scripts.sched_live_check import clips
 
-# Chosen on the tuning footage of docs/unseen.
-KEYFRAME2 = dict(every=3, looks=2, zoom=True, scan=2)
+
+def lean_configs():
+    """The configurations of docs/compute and docs/unseen that need no trained policy: the same
+    networks exported with less CPU work per call, one CPU thread everywhere, for the references
+    as well as for Keyframe."""
+    base, m, _, n = json.loads(Path("docs/validation/specs.json").read_text())
+    one = dict(cv_threads=1, ort_threads=1)
+    big = dict(one, heavy="weights/yolo11m-seg_288x512_int8_npu_lean.onnx")
+    small = dict(one, heavy="weights/yolo11n-seg_384x640_int8_npu_lean.onnx")
+    key = dict(big, refiner_threads=1)
+    cheap = dict(snap_scale=4, margin=[0.08, 8])
+    out = {
+        "m_lean": dict(m, label="YOLO11m every frame, lean export", **big),
+        "n_lean": dict(n, label="YOLO11n every frame, lean export", **small),
+        "kf_balanced": dict(base, label="Keyframe balanced", **key, **cheap),
+        "kf_fast": dict(base, label="Keyframe fast", **key, **cheap, half_above=80_000) | dict(n=4),
+    }
+    # keyframe_lab/keyframe2.py: `kf2_live` runs the detector in the background.
+    new = json.loads(Path("docs/unseen/specs.json").read_text())
+    return out | dict(zip(("kf2", "kf2_fast", "kf2_live"), new, strict=True))
 
 
 def configs():
@@ -99,26 +117,11 @@ def configs():
     # References in the same session: the big and the small model on every frame.
     reference = json.loads(Path("docs/validation/specs.json").read_text())
     out["yolo11m"], out["yolo11n"] = reference[1], reference[3]
-    # Compute study (docs/compute): the same networks exported with less CPU work per call, one
-    # CPU thread everywhere, for the references as well as for Keyframe.
-    one = dict(cv_threads=1, ort_threads=1)
-    big = dict(one, heavy="weights/yolo11m-seg_288x512_int8_npu_lean.onnx")
-    small = dict(one, heavy="weights/yolo11n-seg_384x640_int8_npu_lean.onnx")
-    key = dict(big, refiner_threads=1)
-    cheap = dict(snap_scale=4, margin=[0.08, 8])
-    out["m_lean"] = dict(reference[1], label="YOLO11m every frame, lean export", **big)
-    out["n_lean"] = dict(reference[3], label="YOLO11n every frame, lean export", **small)
-    out["kf_accurate"] = dict(out["early_rescue"], label="Keyframe accurate", **key)
-    out["kf_balanced"] = dict(base, label="Keyframe balanced", **key, **cheap)
-    out["kf_fast"] = dict(base, label="Keyframe fast", **key, **cheap, half_above=80_000) | dict(
-        n=4
-    )
-    # keyframe_lab/keyframe2.py (docs/unseen): the same detector and rhythm, a new step between
-    # the calls. `kf2_live` runs the detector in the background.
-    new = dict(big, mode="keyframe2", device="npu", pace_fps=30, edges="models/edge_net_int8.onnx")
-    out["kf2"] = dict(new, label="Keyframe 2", settings=dict(KEYFRAME2))
-    out["kf2_fast"] = dict(new, label="Keyframe 2 fast", settings=dict(KEYFRAME2, every=4))
-    out["kf2_live"] = dict(new, label="Keyframe 2 live", settings=dict(KEYFRAME2, background=True))
+    # Compute study (docs/compute) and new footage (docs/unseen)
+    out |= lean_configs()
+    same = ("heavy", "cv_threads", "ort_threads", "refiner_threads")
+    accurate = {k: out["kf_balanced"][k] for k in same}
+    out["kf_accurate"] = dict(out["early_rescue"], label="Keyframe accurate", **accurate)
     return out
 
 

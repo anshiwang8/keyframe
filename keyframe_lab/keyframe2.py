@@ -22,8 +22,9 @@ its mask to the others. What differs from the older pipeline (docs/unseen has th
   (zoom.crop_for), except that every `scan`-th look covers the whole frame.
 - **Rhythm.** A cut in the video asks for a look at once. Otherwise the rhythm is fixed. With a
   `budget`, a look can come earlier: every frame then spends `tick` plus the change of the picture
-  around the people (thumbnail.Scene), and a look is due when the sum passes the budget. That was
-  no better than a fixed rhythm with as many calls, and worse in crowds, so it is off.
+  around the people (thumbnail.Scene), and a look is due when the sum passes the budget. That
+  gained at most .003 over a fixed rhythm with as many calls, and it calls least in crowds, where
+  a mask ages fastest. So it is off.
 """
 
 from __future__ import annotations

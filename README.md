@@ -1,35 +1,54 @@
 # Keyframe
 
-**Video segmentation that is faster than a small model on every frame and about
-as accurate as a larger one.** Keyframe runs YOLO11m-seg on every third or fourth
-frame, moves the mask with optical flow and refines its edges in between.
+**Video segmentation with the accuracy of a larger model, for less than the cost of
+a small one.** Keyframe runs YOLO11m-seg on every third or fourth frame, moves the
+mask with optical flow and corrects its edges in between.
 
-| 8 validation clips for accuracy, 36 clips for cost | Mask IoU | Time per frame | CPU per frame | Added chip power |
-|---|---:|---:|---:|---:|
-| YOLO11n every frame (small) | 0.738 | 14.1 ms | 7.7 ms | 4.3 W |
-| YOLO11m every frame (larger) | 0.802 | 19.9 ms | 9.7 ms | 5.9 W |
-| **Keyframe balanced** | 0.801 | 11.6 ms | 7.5 ms | 3.8 W |
-| **Keyframe fast** | 0.782 | **10.0 ms** | **6.8 ms** | **3.8 W** |
+| 81 new clips for accuracy, 36 clips for cost | Mask IoU | Time per frame | CPU per frame | Added chip power | Latency (p95) |
+|---|---:|---:|---:|---:|---:|
+| YOLO11n every frame (small) | 0.769 | 15.7 ms | 8.8 ms | 2.9 W | 20.5 ms |
+| YOLO11m every frame (larger) | 0.807 | 22.3 ms | 12.0 ms | 4.1 W | 28.2 ms |
+| **Keyframe 2** | **0.819** | 11.8 ms | 7.3 ms | 2.3 W | 28.5 ms |
+| **Keyframe 2 fast** | 0.817 | **10.2 ms** | **6.5 ms** | **2.0 W** | 27.6 ms |
+| **Keyframe 2 live** | 0.815 | 13.1 ms | 8.4 ms | 2.6 W | **13.1 ms** |
 
-One AMD Ryzen AI laptop, plugged in, NPU inference, 30 fps video and the same
-optimizations for every row. Added power is what the processor chip draws beyond
-idle; the rest of the laptop is not included. Balanced and YOLO11n are tied on
-CPU time. YOLO11n still has the lower tail latency (p95 16 ms against 23 ms), and
-the validation set is small.
-[Method, uncertainty and reproduction](docs/compute/README.md)
+Nothing was tuned on the 81 clips. One AMD Ryzen AI laptop, plugged in and in use,
+with NPU inference, 30 fps video and the same optimizations for every row. Added power
+is what the processor chip draws beyond idle; the rest of the laptop is not included.
+*Live* runs the detector in the background, and its savings in CPU time and power
+against YOLO11n are within the uncertainty. In crowds of small people Keyframe 2 is only
+level with YOLO11n. It is [ready to run](#keyframe-2), but not the default yet.
+[Method, uncertainty and limits](docs/unseen/README.md)
 
 [Results](#results) · [Drone footage](docs/drone/README.md) · [Videos](docs/video/README.md) · [Method](#method) · [Setup](#installation) · [Reproduce](#reproducing-the-results)
 
 ![YOLO11n, YOLO11m and Keyframe on motocross-jump, with mask IoU and the frames on which Keyframe calls the detector](docs/video/compute.gif)
 
 White outlines are the hand labels; color shows each prediction. The smaller
-model loses the rider for long stretches. Keyframe calls the larger model on 15
-of 40 frames; here it scores between the two. The videos show mask quality, not
-real-time playback.
+model loses the rider for long stretches. Keyframe (the earlier *balanced* setting)
+calls the larger model on 15 of 40 frames; here it scores between the two. The videos
+show mask quality, not real-time playback.
 
 [Watch part 1](docs/video/compute.mp4) · [Watch part 2](docs/video/compute-more.mp4) · [Earlier comparisons](docs/video/README.md)
 
 ## Results
+
+### Does it hold on new footage?
+
+Eight DAVIS clips are few, so we tested on 85 videos the project had never used.
+
+| Mask IoU | 81 new clips | 8 DAVIS clips | 2 crowd videos | Detector calls per frame |
+|---|---:|---:|---:|---:|
+| YOLO11n every frame | 0.769 | 0.738 | 0.850 | 1.00 |
+| YOLO11m every frame | 0.807 | 0.802 | 0.853 | 1.00 |
+| Keyframe balanced | 0.798 | 0.801 | 0.811 | 0.34 |
+| **Keyframe 2** | 0.819 | 0.815 | 0.848 | 0.33 |
+
+The earlier *balanced* setting turned out to be slightly behind YOLO11m instead of level
+with it, and weak in crowds. Keyframe 2 fixes most of that with a new edge network, a
+narrower filter, a memory for people the detector misses and a cheaper step between
+calls. Timing the calls better, on the other hand, gains almost nothing over a fixed
+rhythm. [Results, ablations and limits](docs/unseen/README.md)
 
 ### Following a person from a drone
 
@@ -162,6 +181,20 @@ already arrived. When it needs a detection it waits for the result.
    The recommended spec sets `retry_empty` to `true`. Older specs keep their
    original schedule.
 
+### Keyframe 2
+
+The [newer pipeline](keyframe_lab/keyframe2.py) keeps the detector and the rhythm and
+changes what happens around them:
+
+- a [63k-parameter edge network](keyframe_lab/edge_net.py), trained on 1,023 more videos,
+  replaces the refiner and leaves people alone who are too small for it;
+- the edge filter has radius 4 instead of 8;
+- somebody the detector misses is carried on for up to two more calls, which replaces
+  the retry;
+- every second call may look only at the part of the frame with people;
+- large people are carried at half resolution, and big arrays are reused;
+- the detector can run in the background, so that a frame never waits for it.
+
 ### Recorded video
 
 The [look-ahead pipeline](keyframe_lab/npu_async.py) can process a future keyframe
@@ -209,7 +242,8 @@ class assignment when scoring.
 
 - **Small, selected validation set.** The eight validation clips were held out
   from fitting the refiner. They informed design choices, including the retry.
-  There is no independent test set or demonstrated accuracy equivalence.
+  Keyframe 2 was also tested on [85 new videos](docs/unseen/README.md), but only
+  two of them show crowds.
 - **Lost subjects.** Flow cannot discover a new person and can carry a mask
   through an occlusion or a cut between detector calls. A partial detection
   does not trigger a retry. On `paragliding` the retry helped, but IoU was
@@ -314,6 +348,16 @@ For the every-frame baselines change the index to `1` for raw YOLO11m, `2` for
 YOLO11m with edge snapping, or `3` for YOLO11n. The [runner](scripts/run_npu_async.py)
 also supports recorded video and the earlier CPU experiments.
 
+**Keyframe 2** uses an export of the same detector that needs less CPU time. Create it
+once in the main environment:
+
+```powershell
+python scripts/export_onnx.py --models m --imgsz 288 512 --quantize --npu-lean --calib data/DAVIS/JPEGImages/480p/dance-twirl
+```
+
+Then run the commands above with `docs/unseen/specs.json` instead. Index `0` is
+Keyframe 2, `1` the fast and `2` the live setting.
+
 ## Reproducing the results
 
 **No laptop NPU or DAVIS download needed to verify the deadline table.**
@@ -321,7 +365,8 @@ With Python, NumPy and pytest, run `python -m pytest -q tests/test_deadline_arch
 from the repository root. The checks recompute latency, deadline misses
 and validation IoU from the [archived traces](docs/sched/deadline/all36_bestperf/).
 
-- [Compute study](docs/compute/README.md#reproduce) covers the table at the top.
+- [New footage](docs/unseen/README.md#reproduce) covers the table at the top.
+- [Compute study](docs/compute/README.md#reproduce) covers the balanced and fast settings.
 - [Drone footage](docs/drone/README.md#reproduce) covers the UAV123 test.
 - [Deadline study](docs/sched/deadline/README.md#reproduction) covers the
   AC measurements, scheduler training and slow-detector emulation.
@@ -363,6 +408,7 @@ supersedes the Stage 7 headline numbers.
 | [Stage 8](docs/sched/README.md) · [NPU test](docs/sched/live/README.md) | Does learning when to call the detector improve accuracy or reduce processing time? |
 | [Compute](docs/compute/README.md) | Can Keyframe beat the smaller model on accuracy, time, CPU and power? |
 | [Drone footage](docs/drone/README.md) | Can it stay on one person from a moving camera? |
+| [New footage](docs/unseen/README.md) | Do the results hold on videos it has never seen, and what fixes the gaps? |
 | [30 fps deadlines](docs/sched/deadline/README.md) | What fixes late masks, and where does motion rescue help? |
 | [Motion forecasting](docs/sched/forecast/README.md) | Can a model predict a speed increase before it happens? |
 | [Default validation](docs/validation/README.md) | What survives a controlled rerun with the fixes? |
@@ -377,6 +423,8 @@ supersedes the Stage 7 headline numbers.
 - T. Kroeger, R. Timofte, D. Dai, L. Van Gool. Fast Optical Flow using Dense Inverse Search. ECCV 2016.
 - N. Sundaram, T. Brox, K. Keutzer. Dense Point Trajectories by GPU-Accelerated Large Displacement Optical Flow. ECCV 2010.
 - J. Pont-Tuset, F. Perazzi, S. Caelles, P. Arbeláez, A. Sorkine-Hornung, L. Van Gool. The 2017 DAVIS Challenge on Video Object Segmentation. arXiv:1704.00675, 2017.
+- N. Xu, L. Yang, Y. Fan, D. Yue, Y. Liang, J. Yang, T. Huang. YouTube-VOS: A Large-Scale Video Object Segmentation Benchmark. arXiv:1809.03327, 2018.
+- P. Voigtlaender, M. Krause, A. Osep, J. Luiten, B. B. G. Sekar, A. Geiger, B. Leibe. MOTS: Multi-Object Tracking and Segmentation. CVPR 2019.
 - G. Jocher, J. Qiu. Ultralytics YOLO11. 2024. [github.com/ultralytics/ultralytics](https://github.com/ultralytics/ultralytics)
 
 ## License
@@ -387,3 +435,8 @@ NumPy, PyTorch, pandas, Matplotlib, Pillow, scikit-learn, psutil) use permissive
 with AGPL-3.0. The AMD NPU driver and VitisAI execution provider are installed through Windows
 and are not distributed here. DAVIS frames appear in the rendered videos and figures under
 `docs/`. Please cite the DAVIS 2017 paper (above) if you use the data.
+
+The edge network in `models/` was trained on DAVIS and on YouTube-VOS, whose videos are
+[released for non-commercial research only](https://youtube-vos.org/dataset/term/). Check
+those terms before using these weights for anything else. No YouTube-VOS or MOTS20 frames
+or masks are included here.

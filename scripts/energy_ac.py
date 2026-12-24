@@ -120,13 +120,15 @@ def run(a):
     from keyframe_lab.davis import jpeg_dir, load_ids, person_gt
     from keyframe_lab.masks import iou
     from keyframe_lab.video import load_frames
-    from scripts.deadline_bench import configs
+    from scripts.deadline_bench import configs, lean_configs
     from scripts.run_npu_async import REF, build, paced
     from scripts.sched_live_check import clips
 
     cv2.setNumThreads(1)
     methods = a.methods or METHODS
-    known = configs()
+    known = lean_configs()
+    if not known.keys() >= set(methods):  # the others need the policies of docs/sched
+        known = configs()
     bad = [k for k in methods if known.get(k, {}).get("pace_fps") != 30]
     if bad or len(set(methods)) != len(methods):
         raise SystemExit(f"unknown, repeated or not paced at 30 fps: {bad or methods}")
