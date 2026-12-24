@@ -162,7 +162,9 @@ def test_costs():
     assert list(t) == list(NAMES)
     for name, cells in t.items():
         c = s["configs"][NAMES[name][1]]
-        for cell, key in zip(cells, ("step_ms", "cpu_ms", "added_w", "p95_ms"), strict=True):
+        for cell, key in zip(
+            cells, ("step_ms", "cpu_ms", "added_w", "p95_ms", "late"), strict=True
+        ):
             says(cell, c[key])
     key = {v[0]: v[1] for v in NAMES.values()}
     for name, cells in table("Paired difference over 36 clips").items():
@@ -203,6 +205,9 @@ def test_the_tables_of_the_main_readme(test, crowds):
         says(cells[0], mean_iou(test, method))
         for cell, x in zip(cells[1:], ("step_ms", "cpu_ms", "added_w", "p95_ms"), strict=True):
             says(cell, cost[k][x])
+    ((sync, fast),) = re.findall(r"deliver (\S+) and (\S+) of their", " ".join(text.split()))
+    says(sync, cost["kf2"]["late"])
+    says(fast, cost["kf2_fast"]["late"])
     t = table("Mask IoU | 81 new clips", text)
     assert len(t) == 4
     for name, cells in t.items():
@@ -210,6 +215,21 @@ def test_the_tables_of_the_main_readme(test, crowds):
         for cell, part in zip(cells, (test, rows("val"), crowds)):
             says(cell, mean_iou(part, k))
         says(cells[3], calls(test, k))
+
+
+def test_the_videos_show_the_archived_runs():
+    scored = {r["clip"]: r["methods"] for r in rows("val")}
+    shown = {}
+    for name in ("keyframe2", "keyframe2-more"):
+        path = DOCS.parent / "video" / f"{name}.json"
+        shown |= {c["seq"]: c for c in json.loads(path.read_text())["clips"]}
+    assert shown.keys() == scored.keys()
+    for clip, methods in scored.items():
+        for k in ("YOLO11n every frame", "YOLO11m every frame", "Keyframe 2"):
+            trace, want = shown[clip][k]["trace"], methods[k]
+            got = {str(t): v for t, v in enumerate(trace["iou"]) if v is not None}
+            assert got == pytest.approx(want["iou"], abs=1.1e-5)
+            assert trace["keyframes"] == want["calls"]
 
 
 def test_the_first_version():

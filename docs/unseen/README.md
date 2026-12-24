@@ -1,9 +1,9 @@
 # Keyframe 2, tested on new footage
 
-Until now, accuracy was judged on eight DAVIS clips. This study adds 85 videos that the
-project had never used. They showed that parts of the old pipeline do not carry over,
-and led to Keyframe 2. YOLO11m-seg, its weights and its 288×512 input are unchanged,
-and so are the shipped defaults.
+Until now, accuracy was judged on eight DAVIS clips. This study adds 83 videos that no
+setting was tuned on: 81 clips and two crowd videos. New footage showed that parts of the
+old pipeline do not carry over, which led to Keyframe 2. YOLO11m-seg, its weights and its
+288×512 input are unchanged, and so are the shipped defaults.
 
 ![Accuracy on new footage against time, CPU time and added chip power](tradeoff.png)
 
@@ -19,20 +19,24 @@ and so are the shipped defaults.
 
 Mask IoU, averaged over labelled frames. *Fast* calls the detector on every fourth
 frame instead of every third. *Live* runs it in the background, so that a frame never
-waits for it. Nothing in this study was tuned on these videos.
+waits for it. No setting of Keyframe 2 was tuned on these videos
+([how often each was scored](#protocol)). A call that zooms in and finds nobody is repeated
+on the whole frame at once: 51 times in Keyframe 2's 3,998 calls on the new clips, which
+the table does not count.
 
-| 30 fps, plugged in | Step ms | CPU ms/frame | Added chip power | p95 latency |
-|---|---:|---:|---:|---:|
-| YOLO11n every frame | 15.7 | 8.8 | 2.9 W | 20.5 ms |
-| YOLO11m every frame | 22.3 | 12.0 | 4.1 W | 28.2 ms |
-| Keyframe balanced | 12.7 | 8.4 | 2.5 W | 27.5 ms |
-| Keyframe fast | 10.8 | 7.3 | 2.3 W | 26.4 ms |
-| **Keyframe 2** | 11.8 | 7.3 | 2.3 W | 28.5 ms |
-| **Keyframe 2 fast** | 10.2 | 6.5 | 2.0 W | 27.6 ms |
-| **Keyframe 2 live** | 13.1 | 8.4 | 2.6 W | 13.1 ms |
+| 30 fps, plugged in | Step ms | CPU ms/frame | Added chip power | p95 latency | Late |
+|---|---:|---:|---:|---:|---:|
+| YOLO11n every frame | 15.7 | 8.8 | 2.9 W | 20.5 ms | 0.0% |
+| YOLO11m every frame | 22.3 | 12.0 | 4.1 W | 28.2 ms | 0.6% |
+| Keyframe balanced | 12.7 | 8.4 | 2.5 W | 27.5 ms | 0.5% |
+| Keyframe fast | 10.8 | 7.3 | 2.3 W | 26.4 ms | 0.5% |
+| **Keyframe 2** | 11.8 | 7.3 | 2.3 W | 28.5 ms | 1.4% |
+| **Keyframe 2 fast** | 10.2 | 6.5 | 2.0 W | 27.6 ms | 1.1% |
+| **Keyframe 2 live** | 13.1 | 8.4 | 2.6 W | 13.1 ms | 0.1% |
 
 All seven took turns on each of the 36 DAVIS clips, six times over two sessions, with the
-same optimizations. A step is all the work for one frame, in the background too.
+same optimizations. A step is all the work for one frame, in the background too. Late
+masks arrive more than 33⅓ ms after their frame, when the next one is already there.
 [How this is measured](../compute/README.md#power-and-cpu-time)
 
 - **Against YOLO11n,** Keyframe 2 is more accurate on the new clips and on DAVIS, and level
@@ -43,9 +47,10 @@ same optimizations. A step is all the work for one frame, in the background too.
 - **Fast** saves 35%, 26% and 30% against YOLO11n. It loses .020 on the DAVIS clips, where
   people move fast, and .009 in crowds.
 - **Live** has the shortest delays: 95% of its masks arrive within 13 ms, against 21 ms for
-  YOLO11n. In the other two modes, frames that wait for the detector are slower than
-  YOLO11n's. Live costs up to .016 of accuracy, and its savings in CPU time and power
-  against YOLO11n are not certain.
+  YOLO11n. It costs up to .016 of accuracy, and its savings in CPU time and power against
+  YOLO11n are not certain.
+- **Slowest frames.** In the other two modes, a frame that waits for the detector takes
+  longer than YOLO11n's. A few masks are late, more than with either YOLO model.
 
 ## How sure is this?
 
@@ -84,13 +89,15 @@ All of it is in [`keyframe2.py`](../../keyframe_lab/keyframe2.py).
 
 | Part | What it does | 81 new clips without it | 2 crowd videos without it |
 |---|---|---:|---:|
-| Edge network | Trained on 1,023 other videos. Moves mask edges on carried frames | **−.007** (−.009 to −.006) | +.004 |
+| Edge network | Trained on 823 other videos. Moves mask edges on carried frames | **−.007** (−.009 to −.006) | +.004 |
 | Memory | Somebody the detector misses is carried for up to two more calls | −.003 (−.009 to +.003) | +.007 |
 | Zoom | Every second call looks only at the part of the frame with people | .000 (−.003 to +.004) | .000 |
 
 Only the edge network's gain is certain on the new clips. In the crowds, the network and the
 memory both made masks slightly worse. The zoom gained nothing here. It is meant for somebody
 alone and far away, as in the [drone footage](../drone/README.md).
+
+The numbers in this list come from tuning runs that are not archived here.
 
 - **The edge network** ([`edge_net.py`](../../keyframe_lab/edge_net.py)) has 63,000
   parameters against the old refiner's 16,000. On the NPU that takes 0.4 ms longer and
@@ -157,8 +164,8 @@ So the rhythm is fixed. Only a cut in the video still triggers a call at once.
   sequences, with every pedestrian masked in every frame. Two were used for tuning, the
   other two (09 and 11) only for checking.
 - **Tuning** used the 47 tuning clips, the two tuning crowds and the 28 DAVIS training
-  clips. The edge network was trained on people in the YouTube-VOS *training* set and the
-  DAVIS training clips. None of those videos is in a test set.
+  clips. The edge network was trained on 823 videos of people from the YouTube-VOS
+  *training* set and on the DAVIS training clips. None of those videos is in a test set.
 - **The test clips were scored twice.** A first version was frozen and scored once. The
   crowd videos came after that and showed its weakness:
 
@@ -173,7 +180,8 @@ So the rhythm is fixed. Only a cut in the video still triggers a call at once.
 
   Its edge network damaged small people, and its timed calls came too rarely for them.
   Both were changed on tuning footage, the code was frozen again, and everything was
-  scored once more. All other tables are from that second run.
+  scored once more: the 81 clips, the DAVIS clips and the crowds. All other tables are from
+  that second run. The eight DAVIS clips had also guided earlier versions of Keyframe.
 - Frames are scaled to 480p, the size of every other study here.
 
 ## Limits
@@ -191,7 +199,7 @@ So the rhythm is fixed. Only a cut in the video still triggers a call at once.
 
 ## Tried and dropped
 
-Measured on the tuning footage:
+Measured on the tuning footage, in runs that are not archived here:
 
 | Idea | Result |
 |---|---|
@@ -200,9 +208,9 @@ Measured on the tuning footage:
 | Fewer flow iterations, or a sparser patch grid | −.002 to −.015 |
 | Starting the flow from the last one | no change |
 | Zoom without regular whole-frame calls | −.008: it stops seeing anybody outside the crop |
-| Remembering every leftover, not only whole people | +.020 on new clips, −.011 on DAVIS |
+| Remembering every leftover, not only whole people | +.020 on the 47 tuning clips, −.011 on DAVIS |
 | Clothing color or movement checks in the memory | no gain over the simple rule |
-| The old refiner on fresh detections | +.010 on its training clips, −.002 on new ones |
+| The old refiner on fresh detections | +.010 on its training clips, −.002 on the 47 tuning clips |
 | AMD's `opt_level` 1 to 3 for the NPU programs | identical masks, at most 3% faster |
 
 ## Reproduce

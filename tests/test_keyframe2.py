@@ -381,6 +381,17 @@ def test_settings_are_checked():
             Keyframe2(None, **bad)
 
 
+@pytest.mark.parametrize("size", [(16, 16), (16, 90), (90, 17), (33, 47)])
+def test_tiny_frames(size):
+    frames, both = scene(5, [(size[1] // 2, size[0] // 2, 6, 1)], *size)
+    for masks in (union(both), [np.ones(size, bool)] * 5):
+        rows = play(Keyframe2(Detector(frames, masks), every=2), frames)
+        assert [m.shape for m, _ in rows] == [size] * 5
+    small = [f[:15] for f in frames]
+    with pytest.raises(ValueError, match="16 rows"):
+        list(Keyframe2(Detector(small, [m[:15] for m in union(both)])).run(small))
+
+
 def test_empty_state_paints_nothing():
     pipe = Keyframe2(None)
     g = np.zeros((H, W), np.uint8)
