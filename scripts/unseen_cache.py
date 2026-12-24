@@ -1,4 +1,5 @@
-"""Detections for the YouTube-VOS people videos (keyframe_lab/ytvos.py). Labels are never read here.
+"""Detections for the YouTube-VOS people videos (keyframe_lab/ytvos.py) and, with `--part mots`,
+for MOTS20 (keyframe_lab/mots.py). Labels are never read here.
 
 $env:PYTHONPATH='.'
 # every frame with the two compared detectors, on the NPU
@@ -13,10 +14,10 @@ from pathlib import Path
 
 import numpy as np
 
-from keyframe_lab import ytvos
+from keyframe_lab import mots, ytvos
 from keyframe_lab.masks import pack
 
-OUT = Path("runs/ytvos")
+OUT = {ytvos: Path("runs/ytvos"), mots: Path("runs/mots")}
 
 
 def store(path, index, masks, ms):
@@ -34,7 +35,7 @@ def main():
     p.add_argument("kind", choices=["npu", "reference"])
     p.add_argument("weights")
     p.add_argument("--threads", type=int, default=1)
-    p.add_argument("--part", choices=["dev", "test"])
+    p.add_argument("--part", choices=["dev", "test", "mots"])
     a = p.parse_args()
     if a.kind == "npu":
         from keyframe_lab.ort_seg import OrtSegmenter
@@ -49,18 +50,19 @@ def main():
 
         torch.set_num_threads(a.threads)
         seg = YoloPersonSegmenter(a.weights)
-    names = ytvos.videos(a.part)
+    data = mots if a.part == "mots" else ytvos
+    names = data.videos(a.part)
     t0, n = time.time(), 0
     for i, video in enumerate(names):
-        path = OUT / video / f"{seg.name}.npz"
+        path = OUT[data] / video / f"{seg.name}.npz"
         if path.exists():
             continue
-        numbers = ytvos.frame_numbers(video)
+        numbers = data.frame_numbers(video)
         index = list(range(len(numbers)))
         if a.kind == "reference":  # the names of the label files, not their contents
             stems = sorted(int(f.stem) for f in (ytvos.ROOT / "Annotations" / video).glob("*.png"))
             index = [s - numbers[0] for s in stems]
-        results = [seg(f) for f in ytvos.load_frames(video, only=index)]
+        results = [seg(f) for f in data.load_frames(video, only=index)]
         store(path, index, [r.mask for r in results], [r.ms for r in results])
         n += len(index)
         if i % 20 == 0:

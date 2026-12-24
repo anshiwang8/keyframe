@@ -108,9 +108,9 @@ def sample(pipe, frame, state, label, a, out):
 
 def carried(frames, labels, starts, a, first, steps, keep):
     """Samples from detections `starts[k]` (one per frame) carried over up to `steps` frames."""
-    from keyframe_lab.adaptive import AdaptivePipeline
+    from keyframe_lab.keyframe2 import Keyframe2
 
-    pipe, out = AdaptivePipeline(None), ([], [], [])
+    pipe, out = Keyframe2(None, snap_r=8), ([], [], [])
     grey = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in frames]
     for i in range(0, len(frames), first):
         state = pipe._detected(starts[i], grey[i])

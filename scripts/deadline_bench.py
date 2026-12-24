@@ -10,8 +10,8 @@ from pathlib import Path
 
 from scripts.sched_live_check import clips
 
-# Chosen on the YouTube-VOS tuning clips and DAVIS train28 (docs/unseen).
-ADAPTIVE = dict(budget=64, longest=8, looks=2, zoom=True, scan=2, edge_looks=False)
+# Chosen on the tuning footage of docs/unseen.
+KEYFRAME2 = dict(every=3, looks=2, zoom=True, scan=2)
 
 
 def configs():
@@ -113,11 +113,12 @@ def configs():
     out["kf_fast"] = dict(base, label="Keyframe fast", **key, **cheap, half_above=80_000) | dict(
         n=4
     )
-    # keyframe_lab/adaptive.py (docs/unseen): same detector, timed calls, memory, zoom, a new
-    # edge network. `kf_live` is the same with the detector in the background.
-    new = dict(big, mode="adaptive", device="npu", pace_fps=30, edges="models/edge_net_int8.onnx")
-    out["kf_adaptive"] = dict(new, label="Keyframe adaptive", settings=dict(ADAPTIVE))
-    out["kf_live"] = dict(new, label="Keyframe live", settings=dict(ADAPTIVE, background=True))
+    # keyframe_lab/keyframe2.py (docs/unseen): the same detector and rhythm, a new step between
+    # the calls. `kf2_live` runs the detector in the background.
+    new = dict(big, mode="keyframe2", device="npu", pace_fps=30, edges="models/edge_net_int8.onnx")
+    out["kf2"] = dict(new, label="Keyframe 2", settings=dict(KEYFRAME2))
+    out["kf2_fast"] = dict(new, label="Keyframe 2 fast", settings=dict(KEYFRAME2, every=4))
+    out["kf2_live"] = dict(new, label="Keyframe 2 live", settings=dict(KEYFRAME2, background=True))
     return out
 
 

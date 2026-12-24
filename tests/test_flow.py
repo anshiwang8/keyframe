@@ -4,7 +4,7 @@ import pytest
 
 from keyframe_lab.eff import Dis
 from keyframe_lab.evaluate import CostModel, evaluate
-from keyframe_lab.flow import DISFlow, compose, fb_confidence, warp
+from keyframe_lab.flow import DISFlow, compose, dis_flow, fb_confidence, warp
 from keyframe_lab.lean import CropFlow
 from keyframe_lab.strategies import FlowStore, HoldLast, Oracle, WarpChained, WarpStraight
 
@@ -186,6 +186,37 @@ def test_dis_accepts_slivers_at_the_edge_of_the_frame(factory, size):
     if min(h, w) >= 16:
         assert abs(np.median(out[..., 0]) - 1) < 0.35  # the content moved by one pixel
     np.testing.assert_array_equal(run(200, 300), before)  # and later calls are unaffected
+
+
+def test_dis_never_sees_a_size_it_cannot_handle():
+    """The pyramid OpenCV 5.1 builds for every size, written down from its source: no level may be
+    smaller than one patch of 8 x 8 pixels."""
+
+    class Recorder:
+        def setFinestScale(self, v):
+            self.finest = v
+
+        def calc(self, a, b, flow):
+            h, w = a.shape
+            assert a.shape == b.shape and min(h, w) >= 8
+            scale = min(int(np.log2(max(h, w) / 32) + 0.5), int(np.log2(min(h, w) // 8)))
+            assert scale >= 0
+            if scale < self.finest:
+                scale = max(0, int(np.floor(np.log2(w / 20))))
+            assert min(h, w) // 2**scale >= 8, (h, w, self.finest)
+            self.seen = a.shape
+            return np.zeros((h, w, 2), np.float32)
+
+    dis, kept = Recorder(), 0
+    widths = [*range(1, 100), 128, 159, 160, 161, 200, 319, 320, 500, 640, 853, 854, 1920]
+    for finest in (1, 2):
+        for h in [*range(1, 70), 100, 240, 480]:
+            for w in widths:
+                a = np.zeros((h, w), np.uint8)
+                assert dis_flow(dis, finest, a, a).shape == (h, w, 2)
+                kept += dis.seen == (h, w)
+                assert dis.seen == (h, w) or min(h, w) < 32  # nothing else is touched
+    assert kept > 5000
 
 
 def test_a_person_leaving_through_the_bottom_edge_does_not_stop_the_chain():
