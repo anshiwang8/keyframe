@@ -1,6 +1,21 @@
 # Rendering the videos
 
-## Against both YOLO models
+## Keyframe 2 against both YOLO models
+
+![YOLO11n, YOLO11m and Keyframe 2 on motocross-jump](keyframe2.gif)
+
+| Video | DAVIS clips | Scores and calls |
+|---|---|---|
+| [Part 1 · MP4](keyframe2.mp4) | `motocross-jump`, `paragliding-launch`, `bike-packing`, `parkour` | [JSON](keyframe2.json) |
+| [Part 2 · MP4](keyframe2-more.mp4) | `horsejump-high`, `lab-coat`, `loading`, `shooting` | [JSON](keyframe2-more.json) |
+
+YOLO11n and YOLO11m run on every frame, [Keyframe 2](../unseen/README.md) runs YOLO11m on
+every third. All eight validation clips are shown. Per-frame IoU and detector calls on all
+24 clip panels are those of the [archived run](../unseen/val.jsonl). On `motocross-jump`
+YOLO11m misses the rider on two frames, which Keyframe 2 bridges. On `loading` it scores
+slightly below both others.
+
+## Keyframe balanced against both YOLO models
 
 ![YOLO11n, YOLO11m and Keyframe on motocross-jump](compute.gif)
 
@@ -73,6 +88,23 @@ The animations play at half the original 24 fps.
   person clips and has no associated power measurement.
 
 ## Commands
+
+### Keyframe 2 videos
+
+Export the lean models first ([compute study](../compute/README.md#reproduce)). The zoomed
+detector calls and the edge network run on the NPU, everything else comes from the caches:
+
+```powershell
+$env:PYTHONPATH='.'
+$py = '.venv-npu\Scripts\python.exe'
+$clips = 'motocross-jump','paragliding-launch','bike-packing','parkour'
+$more = 'horsejump-high','lab-coat','loading','shooting'
+$models = 'weights/yolo11n-seg_384x640_int8_npu_lean.onnx','weights/yolo11m-seg_288x512_int8_npu_lean.onnx'
+& $py scripts/cache_ort.py data/DAVIS $models --device npu --threads 1 --seqs ($clips + $more)
+& $py scripts/render_video.py --preset keyframe2 --seq $clips --out docs/video/keyframe2.mp4 --panel-width 440 `
+    --gif docs/video/keyframe2.gif --gif-seqs motocross-jump --gif-width 864 --gif-fps 12 --gif-colors 80
+& $py scripts/render_video.py --preset keyframe2 --seq $more --out docs/video/keyframe2-more.mp4 --panel-width 440
+```
 
 ### Compute videos
 

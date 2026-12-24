@@ -4,6 +4,9 @@ Keyframe sits between two detectors that run on every frame. It should cost
 less than the larger one (YOLO11m), be more accurate than the smaller one
 (YOLO11n), and ideally also be faster and cheaper than the smaller one.
 
+> **Newer:** [Keyframe 2](../unseen/README.md) and its fast setting are more accurate than
+> *balanced* and *fast* on new footage, for less CPU time. It is the default now.
+
 ![Accuracy against time, CPU time and added chip power](tradeoff.png)
 
 | Configuration | Val IoU | YOLO calls | Step ms | CPU ms/frame | Added chip power | p95 latency |
@@ -78,7 +81,11 @@ new Keyframe with an old YOLO11n would have overstated the gain.
 The cheaper propagation was chosen on the 28 training clips. Offline, a tighter
 crop cost .0006 IoU there, quarter-resolution snapping .0009, and
 half-resolution flow for large people .0037. The refiner stays: without it,
-validation IoU fell by .007 at N=3. The shipped default is unchanged.
+validation IoU fell by .007 at N=3. This study did not change the default.
+
+Later findings: on [new footage](../unseen/README.md) this refiner makes masks slightly
+worse, and balanced is .009 behind YOLO11m. All settings here have since become a little
+faster through [reused buffers](../../keyframe_lab/scratch.py), with identical masks.
 
 ## How sure is this?
 

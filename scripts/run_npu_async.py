@@ -2,6 +2,8 @@
 IoU vs DAVIS hand labels, peak memory, CPU use. No caches for the pipeline itself; the cached
 yolo11x-seg@640 masks are only used to pick which DAVIS objects are people (as in run_lean.py).
 
+    # Keyframe 2, the default (docs/unseen/specs.json); --setting fast or live for its variants
+    python scripts/run_npu_async.py data/DAVIS --details
     # NPU keyframes (Windows ML VitisAI EP, .venv-npu), DIS on CPU in parallel
     python scripts/run_npu_async.py data/DAVIS --spec '{"mode":"async","heavy":"weights/yolo11m-seg_384x640_int8_fup.onnx","device":"npu","n":3}'
     # live-camera variant (no look-ahead, late keyframes caught up through flows), frames paced
@@ -37,6 +39,14 @@ from keyframe_lab.masks import iou  # noqa: E402
 from keyframe_lab.video import load_frames  # noqa: E402
 
 REF = "yolo11x-seg"
+SETTINGS = ("standard", "fast", "live")  # the entries of docs/unseen/specs.json, in this order
+
+
+def keyframe2(setting="standard"):
+    """The spec of Keyframe 2, for `build`. fast: a detector call on every fourth frame instead of
+    every third. live: the detector runs in the background and no frame waits for it."""
+    specs = json.loads((ROOT / "docs/unseen/specs.json").read_text(encoding="utf-8"))
+    return specs[SETTINGS.index(setting)]
 
 
 def peak_mb():
@@ -77,7 +87,8 @@ class Padded:
         return out
 
 
-def build(spec, threads):
+def build(spec, threads, detector=None):
+    """detector: use this one instead of loading spec["heavy"] (scripts/unseen_study.py)."""
     mode = spec["mode"]
     if spec.get("retry_empty") and mode not in ("eff", "refresh"):
         raise ValueError("retry_empty requires mode 'eff' or 'refresh'")
@@ -118,7 +129,7 @@ def build(spec, threads):
         return Every(), m
     from keyframe_lab.ort_seg import OrtSegmenter
 
-    heavy = OrtSegmenter(
+    heavy = detector or OrtSegmenter(
         spec["heavy"], spec.get("device", "cpu"), threads=spec.get("ort_threads", threads)
     )
     if spec.get("pad_detector_ms"):
@@ -209,6 +220,14 @@ def build(spec, threads):
                 pass
 
         return Eff(), heavy
+    if mode == "keyframe2":
+        from keyframe_lab.edge_net import EdgeNet
+        from keyframe_lab.keyframe2 import Keyframe2
+
+        edges = None
+        if spec.get("edges"):
+            edges = EdgeNet.load(spec["edges"], spec.get("edges_device", "npu"), threads=1)
+        return Keyframe2(heavy, edges, **spec["settings"]), heavy
     if mode == "async":
         from keyframe_lab.npu_async import AsyncKeyframePipeline
 
@@ -226,7 +245,8 @@ def build(spec, threads):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("davis_root")
-    p.add_argument("--spec", required=True)
+    p.add_argument("--spec", help="JSON of another configuration (default: Keyframe 2)")
+    p.add_argument("--setting", choices=SETTINGS, help="of Keyframe 2 (default: standard)")
     p.add_argument(
         "--seqs", nargs="*", help="default: the 36 kept clips in docs/stage2/sequences.csv"
     )
@@ -249,7 +269,9 @@ def main():
         help="include per-frame latency, IoU and scheduler diagnostics (paced --details)",
     )
     a = p.parse_args()
-    spec = json.loads(a.spec)
+    if a.spec and a.setting:
+        p.error("--setting belongs to Keyframe 2, not to a --spec")
+    spec = json.loads(a.spec) if a.spec else keyframe2(a.setting or "standard")
     if a.trace and not (a.details and spec.get("pace_fps")):
         p.error("--trace requires --details and a paced spec")
     val = set(split(a.davis_root, "val")) if a.details else set()
@@ -319,7 +341,7 @@ def main():
                 "scored": len(clip_ious),
                 "iou": float(np.mean(clip_ious)) if clip_ious else None,
             }
-            if spec["mode"] in ("sync", "eff", "refresh"):
+            if spec["mode"] in ("sync", "eff", "refresh", "keyframe2"):
                 clips[s].update(detector_calls=keys, retry_frames=retries)
             if a.trace:
                 it = iter(clip_ious)
@@ -359,7 +381,7 @@ def main():
             res["val_frames"] = len(val_ious)
             res["val_iou"] = float(np.mean(val_ious))
             res["val_p10"] = float(np.quantile(val_ious, 0.1))
-        if spec["mode"] in ("sync", "eff", "refresh"):
+        if spec["mode"] in ("sync", "eff", "refresh", "keyframe2"):
             res["detector_calls"] = sum(c["detector_calls"] for c in clips.values())
             res["retries"] = sum(len(c["retry_frames"]) for c in clips.values())
     if hasattr(pipe, "accel_ms") and pipe.accel_ms:
