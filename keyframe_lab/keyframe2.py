@@ -409,6 +409,8 @@ class Keyframe2:
         try:
             for t, frame in enumerate(frames):
                 t0 = time.perf_counter()
+                if min(frame.shape[:2]) < 16:
+                    raise ValueError("frames need at least 16 rows and columns")
                 g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                 thumb = thumbnail(g)
                 lag, wait, look = 0, 0.0, 0.0

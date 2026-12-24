@@ -12,30 +12,32 @@ mask with optical flow and corrects its edges in between.
 | **Keyframe 2 fast** | 0.817 | **10.2 ms** | **6.5 ms** | **2.0 W** | 27.6 ms |
 | **Keyframe 2 live** | 0.815 | 13.1 ms | 8.4 ms | 2.6 W | **13.1 ms** |
 
-Nothing was tuned on the 81 clips. One AMD Ryzen AI laptop, plugged in and in use,
+No setting was tuned on the 81 clips. One AMD Ryzen AI laptop, plugged in and in use,
 with NPU inference, 30 fps video and the same optimizations for every row. Added power
 is what the processor chip draws beyond idle; the rest of the laptop is not included.
 *Live* runs the detector in the background, and its savings in CPU time and power
-against YOLO11n are within the uncertainty. In crowds of small people Keyframe 2 is only
-level with YOLO11n. It is [ready to run](#keyframe-2), but not the default yet.
-[Method, uncertainty and limits](docs/unseen/README.md)
+against YOLO11n are within the uncertainty. The other two deliver 1.4% and 1.1% of their
+masks after the next frame has already arrived, YOLO11n none. In crowds of small people
+Keyframe 2 is only level with YOLO11n. It is [ready to run](#keyframe-2), but not the
+default yet. [Method, uncertainty and limits](docs/unseen/README.md)
 
 [Results](#results) · [Drone footage](docs/drone/README.md) · [Videos](docs/video/README.md) · [Method](#method) · [Setup](#installation) · [Reproduce](#reproducing-the-results)
 
-![YOLO11n, YOLO11m and Keyframe on motocross-jump, with mask IoU and the frames on which Keyframe calls the detector](docs/video/compute.gif)
+![YOLO11n, YOLO11m and Keyframe 2 on motocross-jump, with mask IoU and the frames on which Keyframe 2 calls the detector](docs/video/keyframe2.gif)
 
-White outlines are the hand labels; color shows each prediction. The smaller
-model loses the rider for long stretches. Keyframe (the earlier *balanced* setting)
-calls the larger model on 15 of 40 frames; here it scores between the two. The videos
-show mask quality, not real-time playback.
+White outlines are the hand labels; color shows each prediction. The smaller model
+loses the rider for long stretches, the larger one for two frames. Keyframe 2 calls the
+larger model on 14 of 40 frames; here it scores between the two. The videos show mask
+quality, not real-time playback.
 
-[Watch part 1](docs/video/compute.mp4) · [Watch part 2](docs/video/compute-more.mp4) · [Earlier comparisons](docs/video/README.md)
+[Watch part 1](docs/video/keyframe2.mp4) · [Watch part 2](docs/video/keyframe2-more.mp4) · [Earlier comparisons](docs/video/README.md)
 
 ## Results
 
 ### Does it hold on new footage?
 
-Eight DAVIS clips are few, so we tested on 85 videos the project had never used.
+Eight DAVIS clips are few, so we added 83 videos that no setting was tuned on: 81 clips
+and two crowd videos.
 
 | Mask IoU | 81 new clips | 8 DAVIS clips | 2 crowd videos | Detector calls per frame |
 |---|---:|---:|---:|---:|
@@ -44,11 +46,10 @@ Eight DAVIS clips are few, so we tested on 85 videos the project had never used.
 | Keyframe balanced | 0.798 | 0.801 | 0.811 | 0.34 |
 | **Keyframe 2** | 0.819 | 0.815 | 0.848 | 0.33 |
 
-The earlier *balanced* setting turned out to be slightly behind YOLO11m instead of level
-with it, and weak in crowds. Keyframe 2 fixes most of that with a new edge network, a
-narrower filter, a memory for people the detector misses and a cheaper step between
-calls. Timing the calls better, on the other hand, gains almost nothing over a fixed
-rhythm. [Results, ablations and limits](docs/unseen/README.md)
+The earlier *balanced* setting turned out to be slightly behind YOLO11m on the new clips
+instead of level with it, and weak in crowds. Keyframe 2 is more accurate on all three
+and uses less CPU time. Timing the detector calls better, on the other hand, gains almost
+nothing over a fixed rhythm. [Results, ablations and limits](docs/unseen/README.md)
 
 ### Following a person from a drone
 
@@ -186,7 +187,7 @@ already arrived. When it needs a detection it waits for the result.
 The [newer pipeline](keyframe_lab/keyframe2.py) keeps the detector and the rhythm and
 changes what happens around them:
 
-- a [63k-parameter edge network](keyframe_lab/edge_net.py), trained on 1,023 more videos,
+- a [63k-parameter edge network](keyframe_lab/edge_net.py), trained on 823 more videos,
   replaces the refiner and leaves people alone who are too small for it;
 - the edge filter has radius 4 instead of 8;
 - somebody the detector misses is carried on for up to two more calls, which replaces
@@ -242,7 +243,7 @@ class assignment when scoring.
 
 - **Small, selected validation set.** The eight validation clips were held out
   from fitting the refiner. They informed design choices, including the retry.
-  Keyframe 2 was also tested on [85 new videos](docs/unseen/README.md), but only
+  Keyframe 2 was also tested on [83 new videos](docs/unseen/README.md), but only
   two of them show crowds.
 - **Lost subjects.** Flow cannot discover a new person and can carry a mask
   through an occlusion or a cut between detector calls. A partial detection
