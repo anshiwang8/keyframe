@@ -1,0 +1,26 @@
+[
+  {
+    "label": "Keyframe 2",
+    "mode": "keyframe2", "device": "npu", "pace_fps": 30,
+    "heavy": "weights/yolo11m-seg_288x512_int8_npu_lean.onnx",
+    "edges": "models/edge_net_int8.onnx",
+    "cv_threads": 1, "ort_threads": 1,
+    "settings": {"every": 3, "looks": 2, "zoom": true, "scan": 2}
+  },
+  {
+    "label": "Keyframe 2 fast",
+    "mode": "keyframe2", "device": "npu", "pace_fps": 30,
+    "heavy": "weights/yolo11m-seg_288x512_int8_npu_lean.onnx",
+    "edges": "models/edge_net_int8.onnx",
+    "cv_threads": 1, "ort_threads": 1,
+    "settings": {"every": 4, "looks": 2, "zoom": true, "scan": 2}
+  },
+  {
+    "label": "Keyframe 2 live",
+    "mode": "keyframe2", "device": "npu", "pace_fps": 30,
+    "heavy": "weights/yolo11m-seg_288x512_int8_npu_lean.onnx",
+    "edges": "models/edge_net_int8.onnx",
+    "cv_threads": 1, "ort_threads": 1,
+    "settings": {"every": 3, "looks": 2, "zoom": true, "scan": 2, "background": true}
+  }
+]

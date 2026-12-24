@@ -28,9 +28,9 @@ RHYTHMS = ("Keyframe 2", "Keyframe 2 fast", "Every 6th frame")  # every 3rd, 4th
 
 def methods():
     """name -> (detector, spec of deadline_bench or the name of a detector for every frame)"""
-    from scripts.deadline_bench import configs
+    from scripts.deadline_bench import lean_configs
 
-    c = configs()
+    c = lean_configs()
     new = c["kf2"]
 
     def but(**changes):
