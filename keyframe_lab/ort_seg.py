@@ -30,6 +30,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from . import scratch
 from .models import TARGETS, SegResult
 
 DEVICES = ("cpu", "dml", "npu")
@@ -137,6 +138,10 @@ def _winml_npu_session(path: str, opts, vai: dict):
     return ort.InferenceSession(path, opts)
 
 
+# Pixel value -> network input, from OpenCV itself so that the rounding is the same.
+_INPUT = cv2.dnn.blobFromImage(np.arange(256, dtype=np.uint8)[None], 1 / 255.0).ravel()
+
+
 def letterbox(frame: np.ndarray, hw: tuple[int, int]):
     """Ultralytics-style letterbox: keep aspect, pad to hw with grey 114, centred.
     Returns (1,3,H,W) float32 RGB in [0,1], scale, (pad_left, pad_top)."""
@@ -153,7 +158,9 @@ def letterbox(frame: np.ndarray, hw: tuple[int, int]):
     img = cv2.copyMakeBorder(
         img, top, H - nh - top, left, W - nw - left, cv2.BORDER_CONSTANT, value=(114, 114, 114)
     )
-    x = cv2.dnn.blobFromImage(img, 1 / 255.0, swapRB=True)  # NCHW float32 RGB
+    x = scratch.take((1, 3, H, W))  # NCHW float32 RGB
+    for c in range(3):
+        cv2.LUT(cv2.extractChannel(img, 2 - c), _INPUT, x[0, c])
     return x, r, (left, top)
 
 
@@ -219,6 +226,7 @@ def decode_instances(
             lg.astype(np.float32),
             M,
             (X1 - X0, Y1 - Y0),
+            scratch.take((Y1 - Y0, X1 - X0)),
             flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
             borderMode=cv2.BORDER_REPLICATE,
         )
@@ -277,6 +285,8 @@ def person_mask(
 class OrtSegmenter:
     """Callable like YoloPersonSegmenter: seg(frame) -> OrtSegResult."""
 
+    _bound = None  # (io binding, output arrays), see _bind
+
     def __init__(
         self,
         path: str,
@@ -298,10 +308,32 @@ class OrtSegmenter:
         self.in_hw = tuple(int(d) for d in inp.shape[2:])
         if not all(isinstance(d, int) and d > 0 for d in inp.shape[2:]):
             raise ValueError(f"{path}: dynamic input shape {inp.shape}; export with a fixed imgsz")
+        self._bound = self._bind()
+
+    def _bind(self):
+        """Give the session fixed arrays to write its outputs to, instead of a megabyte or more
+        of new ones per call. None if a shape is not fixed."""
+        outs = self.sess.get_outputs()
+        if not all(o.type == "tensor(float)" for o in outs) or not all(
+            isinstance(d, int) and d > 0 for o in outs for d in o.shape
+        ):
+            return None
+        io, arrays = self.sess.io_binding(), []
+        for o in outs:
+            a = np.empty(o.shape, np.float32)
+            io.bind_output(o.name, "cpu", 0, np.float32, a.shape, a.ctypes.data)
+            arrays.append(a)
+        return io, arrays
 
     def _infer(self, x, conf):
-        """Run the model. Returns (out0, protos) as `decode_instances` expects them."""
-        out = self.sess.run(None, {self.input_name: x})
+        """Run the model. Returns (out0, protos) as `decode_instances` expects them, valid
+        until the next call."""
+        if self._bound is None:
+            out = self.sess.run(None, {self.input_name: x})
+        else:
+            io, out = self._bound
+            io.bind_input(self.input_name, "cpu", 0, np.float32, x.shape, x.ctypes.data)
+            self.sess.run_with_iobinding(io)
         if len(out) == 4:  # the decode tail was cut from the graph
             dist, logits, coef, protos = out
             return sparse_head(dist, logits, coef, self.in_hw, self.cls, conf), protos
@@ -322,6 +354,13 @@ class OrtSegmenter:
         return OrtSegResult(
             mask, (t3 - t0) * 1e3, (t1 - t0) * 1e3, (t2 - t1) * 1e3, (t3 - t2) * 1e3
         )
+
+    def mask(self, frame: np.ndarray, region) -> np.ndarray:
+        """Like calling the object, but looking only at `region` (x0, y0, x1, y1) of the frame."""
+        out = np.zeros(frame.shape[:2], bool)
+        for found in self.instances(frame, region):
+            found.paint(out)
+        return out
 
     def instances(self, frame: np.ndarray, region=None, conf: float | None = None):
         """Separate detections, in pixels of the whole frame. `region` (x0, y0, x1, y1; ints

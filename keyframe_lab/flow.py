@@ -12,6 +12,7 @@ repeated chained warps don't snap edges to the pixel grid every step.
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 
@@ -27,6 +28,38 @@ PRESETS = {
 
 def to_gray(frame: np.ndarray) -> np.ndarray:
     return frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+
+def too_flat(h: int, w: int, finest: int, patch: int = 8) -> bool:
+    """Whether DIS must not see a crop of this size as it is.
+
+    If a crop is too small for the finest level that was asked for, OpenCV 5.1 picks another
+    pyramid from the width alone. For a crop that is wide but less than 32 rows high (the top of a
+    head at the edge of the frame) its coarsest level can be lower than one patch, and OpenCV then
+    reads memory outside of the image: garbage, an exception or a crash. Sides under one patch are
+    rejected."""
+    if min(h, w) < patch:
+        return True
+    deepest = min(int(math.log2(max(h, w) / (4 * patch)) + 0.5), int(math.log2(min(h, w) // patch)))
+    if deepest >= finest:
+        return False
+    chosen = max(0, math.floor(math.log2(2 * w / (5 * patch))))
+    return deepest < 0 or min(h, w) >> chosen < patch
+
+
+def dis_flow(dis, finest: int, dst, src, ocl: bool = False) -> np.ndarray:
+    """dis.calc(dst, src) for grey crops of any size. Where OpenCV cannot handle one, its border
+    pixels are repeated up to 32 rows and columns; all others are passed on unchanged."""
+    dst, src = np.ascontiguousarray(dst), np.ascontiguousarray(src)
+    h, w = dst.shape
+    flat = too_flat(h, w, finest)
+    if flat:
+        pad = (0, max(0, 32 - h), 0, max(0, 32 - w), cv2.BORDER_REPLICATE)
+        dst, src = cv2.copyMakeBorder(dst, *pad), cv2.copyMakeBorder(src, *pad)
+    # OpenCV can lower this setting for a small input and retain it on later calls.
+    dis.setFinestScale(finest)
+    f = dis.calc(cv2.UMat(dst), cv2.UMat(src), None).get() if ocl else dis.calc(dst, src, None)
+    return f[:h, :w] if flat else f
 
 
 @dataclass
@@ -53,9 +86,7 @@ class DISFlow:
         if self.scale != 1:
             a = cv2.resize(a, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
             b = cv2.resize(b, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
-        # OpenCV can lower this setting for a small input and retain it on later calls.
-        self._dis.setFinestScale(self._finest_scale)
-        f = self._dis.calc(a, b, None)
+        f = dis_flow(self._dis, self._finest_scale, a, b)
         if self.scale != 1:
             f = cv2.resize(f, (w, h), interpolation=cv2.INTER_LINEAR) / self.scale
         return FlowResult(f, (time.perf_counter() - t0) * 1e3)

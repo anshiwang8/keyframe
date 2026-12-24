@@ -6,7 +6,8 @@ Commands for stages 1 to 5 (cloud CPU). Stage 6 runs on the laptop: commands are
 
 For the current experiments see [scheduler training and caches](sched/README.md#reproduce),
 [the two 30 fps studies](sched/deadline/README.md#reproduction),
-[motion forecasting](sched/forecast/README.md) and [video rendering](video/README.md).
+[motion forecasting](sched/forecast/README.md), [new footage and Keyframe 2](unseen/README.md)
+and [video rendering](video/README.md).
 
 ## Setup
 
@@ -63,13 +64,18 @@ keyframe_lab/
   ort_seg.py      YOLO11-seg on ONNX Runtime (cpu / DirectML iGPU / VitisAI NPU), no torch at run time
   npu_async.py    Stage 6: keyframe model on the NPU in parallel with the warps (look-ahead and live)
   winml_eps.py    Stage 6: fetch and register AMD's VitisAI provider through Windows ML
-  eff.py          Fixed cadence, retries, edge snapping and the live pipeline
+  eff.py          The earlier default pipeline: fixed cadence, retries, edge snapping
   schedule.py     Stage 8: replay tables, oracles and learned trigger inference
   thumbnail.py    Pre-warp scheduling from recent low-resolution images
   refresh.py      Synchronous refresh and causal background detection
   motion_rescue.py Foreground tracking and translation-compensated DIS
   follow.py       Follow one person: zoomed detections, identity, search (docs/drone)
   uav123.py       UAV123 people clips and the tuning / held-out split
+  keyframe2.py    Keyframe 2, the default: memory, zoom, background detection (docs/unseen)
+  edge_net.py     its 63k-param edge correction, applied as a threshold
+  zoom.py         which part of the frame the detector should look at
+  scratch.py      reused buffers for large arrays
+  ytvos.py, mots.py   new test footage: YouTube-VOS people videos, MOTS20 streets
   evaluate.py     per-frame IoU vs pseudo-GT and DAVIS GT, cost model
 scripts/
   cache_davis.py      cache heavy + tiny masks for every DAVIS sequence
@@ -86,6 +92,10 @@ scripts/
   fast_upsample.py    Graph changes behind export_onnx.py --npu-lean (docs/compute)
   energy_ac.py        Chip power and CPU time on AC power, configurations interleaved
   follow_uav123.py, follow_zoom_check.py   Drone footage: closed loop, detection only
+  unseen_cache.py, unseen_select.py, unseen_study.py   Accuracy on new footage (docs/unseen)
+  timing_limit.py     What better timed detector calls could gain at most
+  check_cuts.py       Does anybody stay on screen after a cut to an empty scene?
+  edge_net_train.py   Data, training and INT8 export of the edge network
   stage4.py           Stage 4: build data, train refiner + trigger, evaluate on DAVIS val
   plot_stage4.py      Stage 4 charts + trigger-vs-every-N headline
   failures.py         Stage 4 failure breakdown + soccer ball

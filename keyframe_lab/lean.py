@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from .flow import PRESETS
+from .flow import PRESETS, dis_flow
 
 _K5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
 
@@ -58,20 +58,18 @@ class CropFlow:
         self._finest_scale = self._dis.getFinestScale()
 
     def __call__(self, dst_g: np.ndarray, src_g: np.ndarray) -> np.ndarray:
-        # OpenCV can lower this setting for a small input and retain it on later calls.
-        self._dis.setFinestScale(self._finest_scale)
         h, w = dst_g.shape
         s = self.scale
         if s != 1:
             sw, sh = max(16, int(round(w * s))), max(16, int(round(h * s)))
             a = cv2.resize(dst_g, (sw, sh), interpolation=cv2.INTER_AREA)
             b = cv2.resize(src_g, (sw, sh), interpolation=cv2.INTER_AREA)
-            f = self._dis.calc(a, b, None)
+            f = dis_flow(self._dis, self._finest_scale, a, b)
             f = cv2.resize(f, (w, h), interpolation=cv2.INTER_LINEAR)
             f[..., 0] *= w / sw
             f[..., 1] *= h / sh
             return f
-        return self._dis.calc(np.ascontiguousarray(dst_g), np.ascontiguousarray(src_g), None)
+        return dis_flow(self._dis, self._finest_scale, dst_g, src_g)
 
 
 @dataclass

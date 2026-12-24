@@ -23,6 +23,8 @@ protocol (run(oracle) yields (mask, info)). Other key=values go to its construct
     python scripts/render_video.py --preset cpu --seq parkour      # Stage 5 cloud CPU panels
     python scripts/render_video.py --preset deadline --seq parkour --npu-refiner \\
         --out docs/video/deadline.mp4   # deadline-study panels (docs/sched/deadline)
+    python scripts/render_video.py --preset keyframe2 --seq parkour \\
+        --out docs/video/keyframe2.mp4  # Keyframe 2 against both YOLO models (docs/unseen)
     python scripts/render_video.py --seq tennis \\
         --panel "heavy" --panel "tiny" --panel "warp_chained n=8 flow=fast@0.5 label='new best config'"
     python scripts/render_video.py --davis data/DAVIS_ball --cache-root runs/davis_ball --seq soccerball --gt all
@@ -55,6 +57,7 @@ from keyframe_lab.flow import DISFlow
 from keyframe_lab.masks import iou
 
 DEADLINE_PLAN = Path(__file__).resolve().parents[1] / "docs/sched/deadline/all36_bestperf/plan.json"
+KEYFRAME2_SPECS = Path(__file__).resolve().parents[1] / "docs/unseen/specs.json"
 DEADLINE_LABELS = {
     "fixed_fast": "Keyframe, fast snap",
     "early_rescue": "Anticipate sync, fast snap + rescue",
@@ -118,6 +121,47 @@ class DeadlineReplay:
             pipe.close()
 
 
+class Keyframe2Replay:
+    """Keyframe 2 with its measured settings. Detections of whole frames come from the cache, those
+    of a part of the frame and the edge network run on the NPU."""
+
+    name = "keyframe2"
+
+    class Detector:
+        def __init__(self, seg):
+            self.seg, self.in_hw, self.providers = seg, seg.in_hw, seg.providers
+
+        def __call__(self, frame):
+            from keyframe_lab.models import SegResult
+
+            return SegResult(self.oracle.heavy(self.t), 0)
+
+        def mask(self, frame, region):
+            self.oracle.heavy(self.t)  # a detector call like any other: count it
+            return self.seg.mask(frame, region)
+
+    def __init__(self, index=0):
+        self.spec = json.loads(KEYFRAME2_SPECS.read_text(encoding="utf-8"))[index]
+        if self.spec["settings"].get("background"):
+            raise ValueError("only the synchronous settings can be replayed frame by frame")
+        self.pipe = None
+
+    def run(self, oracle):
+        if self.pipe is None:
+            from keyframe_lab.ort_seg import OrtSegmenter
+            from scripts.run_npu_async import build
+
+            self.detector = self.Detector(OrtSegmenter(self.spec["heavy"], "npu", threads=1))
+            self.pipe, _ = build(self.spec, 1, detector=self.detector)
+        self.detector.oracle = oracle
+
+        def frames():  # a look happens before the next frame is pulled
+            for self.detector.t in range(oracle.num_frames):
+                yield oracle.frame(self.detector.t)
+
+        yield from self.pipe.run(frames())
+
+
 REGISTRY = {
     "heavy": strategies.HeavyEveryFrame,
     "tiny": strategies.TinyEveryFrame,
@@ -128,6 +172,7 @@ REGISTRY = {
     "catchup_chained": latency.CatchUpChained,
     "catchup_straight": latency.CatchUpStraight,
     "deadline": DeadlineReplay,
+    "keyframe2": Keyframe2Replay,
 }
 
 # Same models as docs/validation/specs.json. Battery measurements describe a session,
@@ -154,6 +199,10 @@ COMPUTE_PANELS = [
     "keyframe_lab.eff:EffChained n=3 snap=0.001 snap_r=8 snap_key=True retry_empty=True "
     "snap_scale=4 margin=(0.08,8) refiner_path=models/refiner_lite_m288snap.onnx "
     "cache=yolo11m-seg_288x512_int8_npu_lean@npu label='Keyframe balanced' short=Keyframe",
+]
+KEYFRAME2_PANELS = [
+    *COMPUTE_PANELS[:2],
+    "keyframe2 cache=yolo11m-seg_288x512_int8_npu_lean@npu label='Keyframe 2' short='Keyframe 2'",
 ]
 DEADLINE_NOTE = "White outline = DAVIS label   ·   Both keyframe methods use fast snap"
 # Stage 5 cloud CPU setup (the README video before Stage 6).
@@ -458,7 +507,8 @@ def comparison(t, frames, gt, panels, seq, fonts, pw, speed, keys, note):
 
     k = panels[-1]
     retry = k.infos[t]["retry"]
-    tag = "Retry" if retry else "YOLO11m" if k.detector_calls[t] else "Flow + refiner"
+    between = "edge network" if isinstance(k.strategy, Keyframe2Replay) else "refiner"
+    tag = "Retry" if retry else "YOLO11m" if k.detector_calls[t] else f"Flow + {between}"
     if not k.masks[t].any():
         tag += "   ·   empty mask"
     x = 2 * pw + 12
@@ -684,10 +734,11 @@ def main():
     ap.add_argument(
         "--preset",
         default="npu",
-        choices=["npu", "cpu", "deadline", "compute"],
+        choices=["npu", "cpu", "deadline", "compute", "keyframe2"],
         help="default panels, bench and footer: npu = validated laptop config, "
         "cpu = Stage 5 cloud CPU, deadline = the deadline-study panels (docs/sched/deadline), "
-        "compute = YOLO11n, YOLO11m and Keyframe balanced (docs/compute)",
+        "compute = YOLO11n, YOLO11m and Keyframe balanced (docs/compute), "
+        "keyframe2 = YOLO11n, YOLO11m and Keyframe 2 (docs/unseen, needs the NPU)",
     )
     ap.add_argument(
         "--npu-refiner",
@@ -713,7 +764,7 @@ def main():
         "--gif-seqs", nargs="*", help="only these clips go in the GIF (default: the first)"
     )
     a = ap.parse_args()
-    if a.npu_refiner and (a.panel or a.preset == "cpu"):
+    if a.npu_refiner and (a.panel or a.preset in ("cpu", "keyframe2")):
         ap.error("--npu-refiner applies only to the default NPU and deadline comparisons")
     with tempfile.TemporaryDirectory() as tmp:
         render(a, Path(tmp))
@@ -736,7 +787,8 @@ def panel_summary(p, *, deadline=False):
 
 def render(a, tmp):
     npu = a.preset == "npu"
-    deadline = a.preset in ("deadline", "compute") and not a.panel
+    deadline = a.preset in ("deadline", "compute", "keyframe2") and not a.panel
+    refined = a.preset != "keyframe2"  # its edge network always runs as measured
     compare = (npu and not a.panel) or deadline
     compose_frame = comparison if compare else compose
     refiner = None
@@ -751,9 +803,9 @@ def render(a, tmp):
         if refiner._ort.get_providers()[0] != "VitisAIExecutionProvider":
             raise RuntimeError(refiner._ort.get_providers())
     a.bench = a.bench or ("docs/video/bench_laptop.json" if npu else "docs/bench/bench.json")
-    notes = {"npu": NPU_NOTE, "deadline": DEADLINE_NOTE, "cpu": CPU_NOTE, "compute": NPU_NOTE}
-    a.note = a.note or notes[a.preset]
-    if compare and not a.npu_refiner:
+    notes = {"deadline": DEADLINE_NOTE, "cpu": CPU_NOTE}
+    a.note = a.note or notes.get(a.preset, NPU_NOTE)
+    if compare and refined and not a.npu_refiner:
         a.note += "   ·   FP32 refiner preview"
     bench = {} if compare else json.loads(Path(a.bench).read_text())
     cost = (
@@ -768,6 +820,7 @@ def render(a, tmp):
         "deadline": DEADLINE_PANELS,
         "cpu": CPU_PANELS,
         "compute": COMPUTE_PANELS,
+        "keyframe2": KEYFRAME2_PANELS,
     }
     specs = a.panel or presets[a.preset]
     fonts = Fonts(1.4 if compare else 1)
@@ -907,7 +960,7 @@ def render(a, tmp):
         ffmpeg(["-f", "concat", "-safe", "0", "-i", str(glst), "-vf", vf, "-loop", "0", a.gif])
         print("wrote", a.gif)
     result = {"panels": specs, "clips": summary}
-    if compare:
+    if compare and refined:
         result["refiner"] = "INT8 NPU" if a.npu_refiner else "FP32 CPU"
     out.with_suffix(".json").write_text(json.dumps(result, indent=2) + "\n")
 
