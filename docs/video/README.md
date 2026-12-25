@@ -15,6 +15,17 @@ every third. All eight validation clips are shown. Per-frame IoU and detector ca
 YOLO11m misses the rider on two frames, which Keyframe 2 bridges. On `loading` it scores
 slightly below both others.
 
+## Following a person with a drone
+
+| Video | What it shows |
+|---|---|
+| [Simulated flight · MP4](drone-sim.mp4) · [GIF](drone-sim.gif) | ArduPilot in its simulator, steered by Keyframe live. The log of the flight is replayed; the camera pictures are rendered again for the logged positions. |
+| [Three steered cameras · MP4](drone-loop.mp4) · [GIF](drone-loop.gif) | The same person followed by three trackers, each steering its own window in a 4K recording, on a simulated computer eight times slower than the laptop. Three held-out scenes chosen by a rule: the largest gain of Keyframe live over the zoomed YOLO11n, one in the middle, and its largest loss. The GIF shows the first. |
+
+[What was tested, and the commands](../drone/README.md). Both contain frames or people from
+[Okutama-Action](http://okutama-action.org) and are licensed
+[CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/).
+
 ## Keyframe balanced against both YOLO models
 
 ![YOLO11n, YOLO11m and Keyframe on motocross-jump](compute.gif)
@@ -104,6 +115,17 @@ $models = 'weights/yolo11n-seg_384x640_int8_npu_lean.onnx','weights/yolo11m-seg_
 & $py scripts/render_video.py --preset keyframe2 --seq $clips --out docs/video/keyframe2.mp4 --panel-width 440 `
     --gif docs/video/keyframe2.gif --gif-seqs motocross-jump --gif-width 864 --gif-fps 12 --gif-colors 80
 & $py scripts/render_video.py --preset keyframe2 --seq $more --out docs/video/keyframe2-more.mp4 --panel-width 440
+```
+
+### Drone videos
+
+Run the [simulated flights and the steered cameras](../drone/README.md#reproduce) first:
+
+```powershell
+$env:PYTHONPATH='.'
+$py = '.venv-npu\Scripts\python.exe'
+& $py scripts/drone_video.py sim docs/video/drone-sim.mp4 --gif docs/video/drone-sim.gif --gif-start 17 --gif-seconds 10
+& $py scripts/drone_video.py loop docs/video/drone-loop.mp4 --gif docs/video/drone-loop.gif --gif-start 0.5 --gif-seconds 11
 ```
 
 ### Compute videos

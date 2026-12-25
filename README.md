@@ -21,7 +21,7 @@ already arrived, YOLO11n none. In crowds of small people Keyframe 2 is only leve
 YOLO11n.
 [Method, uncertainty and limits](docs/unseen/README.md) · [Run it](#usage)
 
-[Results](#results) · [Drone footage](docs/drone/README.md) · [Videos](docs/video/README.md) · [Method](#method) · [Setup](#installation) · [Reproduce](#reproducing-the-results)
+[Results](#results) · [Drones](docs/drone/README.md) · [Videos](docs/video/README.md) · [Method](#method) · [Setup](#installation) · [Reproduce](#reproducing-the-results)
 
 ![YOLO11n, YOLO11m and Keyframe 2 on motocross-jump, with mask IoU and the frames on which Keyframe 2 calls the detector](docs/video/keyframe2.gif)
 
@@ -51,16 +51,35 @@ instead of level with it, and weak in crowds. Keyframe 2 is more accurate on all
 and uses less CPU time. Timing the detector calls better, on the other hand, gains almost
 nothing over a fixed rhythm. [Results, ablations and limits](docs/unseen/README.md)
 
-### Following a person from a drone
+### Following a person with a drone
 
-Given only a person's position in the first frame of real drone footage,
-Keyframe stayed on them for **95%** of the time on 31 held-out clips. YOLO11n on
-every whole frame managed 80% and used more CPU time. Most of that accuracy
-comes from pointing the detector at a crop around the person, so someone far
-away is not shrunk to a few pixels. With the same zoom on every frame, YOLO11n
-reached 93% and YOLO11m 97%; Keyframe needed 26% and 39% less CPU time than
-those. This is an offline test, not a flight.
-[Results and failures](docs/drone/README.md)
+![A drone in ArduPilot's simulator follows a walking person behind a hedge and around corners](docs/video/drone-sim.gif)
+
+Give Keyframe one person, and it steers a drone so that they stay in the picture. Here
+ArduPilot, the software that flies many real drones, runs in its own simulator, in gusty wind.
+The pictures are rendered. Finding the person and steering happen in real time on the laptop.
+**No real drone has been flown yet.**
+
+- **Cheaper than the small model, and at least as good.** On 31 held-out drone flights, YOLO11m
+  on every third picture was on the person 96.8% of the time at 10.2 ms per picture. YOLO11n
+  with the same zoom on every picture reached 94.2% at 14.3 ms. The 95% range of the lead
+  touches zero.
+- **Slower computers.** On a simulated computer, four times slower than the laptop, *Keyframe
+  live* knew where the person was 92% of the time. Waiting for each detection gave 85%, the
+  zoomed YOLO11n 88%.
+- **Its own camera.** Steering a camera inside 4K drone footage on a simulated computer eight
+  times slower, it kept people in the picture 95% of the time, the zoomed YOLO11n 90%. At four
+  times slower that YOLO11n was better, 99% against 95%.
+- **Failures.** At 3 m/s the simulated drone stopped within about two seconds when the person
+  vanished, the program's loop froze, or the pilot took over. When the whole program was
+  killed, it took 4.3 seconds and 11 m, with ArduPilot's default timeout.
+- **Safe distance.** The faster somebody runs, the further back it stays. When a runner at 4
+  m/s stopped dead, it came no closer than 7.4 m; when they turned round and walked towards it,
+  4.2 m.
+
+[Results, limits and how to try it](docs/drone/README.md) ·
+[Whole flight](docs/video/drone-sim.mp4) ·
+[Three trackers steer their own cameras](docs/video/drone-loop.mp4)
 
 ### How often does the mask arrive late?
 
@@ -258,12 +277,11 @@ anybody who was gone.
 
 ### What would change on a drone
 
-A drone is a motivating application. The tests used ground-level DAVIS video
-on one Windows laptop. [Stage 7](docs/eff/README.md) simulated camera rotation
-and a noisy gyro. A deployment claim would need aerial footage, real sensor
-timing and power measurements on the target hardware. No flight-time or
-accelerator-utilization gain was measured. A later [test on real drone
-footage](docs/drone/README.md) covers following one person offline.
+The drone follower was tested on recorded flights and in a simulator, not in the air. Its slower
+computers are the laptop's times multiplied, not measurements. A real flight adds vibration,
+motion blur, badly timed pictures and people who react. Before that, it needs its speed, memory
+and power measured on the drone's own computer. No gain in flight time was measured.
+[Limits of the tests](docs/drone/README.md#limitations)
 
 ### A different target
 
@@ -359,6 +377,15 @@ for mask, info in pipe.run(frames):  # BGR images one after the other, about 854
 pipe.close()
 ```
 
+To follow one person, in a recording, from a webcam or with a drone:
+
+```powershell
+python -m keyframe_lab.drone clip.mp4        # click on the person; --help lists the rest
+```
+
+It shows what it would tell a drone, and steers one only with `--steer`.
+[Drones and safety](docs/drone/README.md#try-it)
+
 The [earlier pipeline](#the-earlier-pipeline) and the every-frame baselines are in
 [these specs](docs/validation/specs.json): index `0` is the earlier Keyframe, `1` raw
 YOLO11m, `2` YOLO11m with edge snapping and `3` YOLO11n.
@@ -381,7 +408,8 @@ and validation IoU from the [archived traces](docs/sched/deadline/all36_bestperf
 
 - [New footage](docs/unseen/README.md#reproduce) covers the table at the top.
 - [Compute study](docs/compute/README.md#reproduce) covers the balanced and fast settings.
-- [Drone footage](docs/drone/README.md#reproduce) covers the UAV123 test.
+- [Drones](docs/drone/README.md#reproduce) covers the recorded flights, the steered cameras
+  and the simulated flights.
 - [Deadline study](docs/sched/deadline/README.md#reproduction) covers the
   AC measurements, scheduler training and slow-detector emulation.
 - [Motion forecasting](docs/sched/forecast/README.md) tests whether past
@@ -421,7 +449,7 @@ current default.
 | [Stage 7](docs/eff/README.md) | How do edge snapping, refinement and simulated camera motion affect accuracy? |
 | [Stage 8](docs/sched/README.md) · [NPU test](docs/sched/live/README.md) | Does learning when to call the detector improve accuracy or reduce processing time? |
 | [Compute](docs/compute/README.md) | Can Keyframe beat the smaller model on accuracy, time, CPU and power? |
-| [Drone footage](docs/drone/README.md) | Can it stay on one person from a moving camera? |
+| [Drones](docs/drone/README.md) | Can it steer a drone that follows one person, on a slow computer? |
 | [New footage: Keyframe 2](docs/unseen/README.md) | Do the results hold on videos it has never seen, and what fixes the gaps? |
 | [30 fps deadlines](docs/sched/deadline/README.md) | What fixes late masks, and where does motion rescue help? |
 | [Motion forecasting](docs/sched/forecast/README.md) | Can a model predict a speed increase before it happens? |
@@ -439,6 +467,8 @@ current default.
 - J. Pont-Tuset, F. Perazzi, S. Caelles, P. Arbeláez, A. Sorkine-Hornung, L. Van Gool. The 2017 DAVIS Challenge on Video Object Segmentation. arXiv:1704.00675, 2017.
 - N. Xu, L. Yang, Y. Fan, D. Yue, Y. Liang, J. Yang, T. Huang. YouTube-VOS: A Large-Scale Video Object Segmentation Benchmark. arXiv:1809.03327, 2018.
 - P. Voigtlaender, M. Krause, A. Osep, J. Luiten, B. B. G. Sekar, A. Geiger, B. Leibe. MOTS: Multi-Object Tracking and Segmentation. CVPR 2019.
+- M. Mueller, N. Smith, B. Ghanem. A Benchmark and Simulator for UAV Tracking. ECCV 2016.
+- M. Barekatain, M. Martí, H.-F. Shih, S. Murray, K. Nakayama, Y. Matsuo, H. Prendinger. Okutama-Action: An Aerial View Video Dataset for Concurrent Human Action Detection. CVPR Workshops 2017.
 - G. Jocher, J. Qiu. Ultralytics YOLO11. 2024. [github.com/ultralytics/ultralytics](https://github.com/ultralytics/ultralytics)
 
 ## License
@@ -449,6 +479,10 @@ NumPy, PyTorch, pandas, Matplotlib, Pillow, scikit-learn, psutil) use permissive
 with AGPL-3.0. The AMD NPU driver and VitisAI execution provider are installed through Windows
 and are not distributed here. DAVIS frames appear in the rendered videos and figures under
 `docs/`. Please cite the DAVIS 2017 paper (above) if you use the data.
+
+`docs/video/drone-sim` and `docs/video/drone-loop` (MP4 and GIF) show frames and people from
+Okutama-Action. They are licensed [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/)
+like that dataset, not AGPL-3.0.
 
 The edge network in `models/` was trained on DAVIS and on YouTube-VOS, whose videos are
 [released for non-commercial research only](https://youtube-vos.org/dataset/term/). Check

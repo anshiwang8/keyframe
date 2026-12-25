@@ -69,8 +69,14 @@ keyframe_lab/
   thumbnail.py    Pre-warp scheduling from recent low-resolution images
   refresh.py      Synchronous refresh and causal background detection
   motion_rescue.py Foreground tracking and translation-compensated DIS
-  follow.py       Follow one person: zoomed detections, identity, search (docs/drone)
-  uav123.py       UAV123 people clips and the tuning / held-out split
+  drone.py        Follow one person with a drone: the command-line tool (docs/drone)
+  follow.py       whom: zoomed detections, identity, search; LiveFollower never waits for the detector
+  guide.py        how to turn and fly to keep them in the picture, and when to stop
+  autopilot.py    commands over MAVLink or to an ANAFI, and the safety rules around them
+  onboard.py      a slower computer in simulated time
+  virtual_camera.py a camera that can be steered inside a 4K recording
+  stage.py        pictures for ArduPilot's simulator
+  uav123.py, okutama.py   the drone footage: people, identities, tuning / held-out split
   keyframe2.py    Keyframe 2, the default: memory, zoom, background detection (docs/unseen)
   edge_net.py     its 63k-param edge correction, applied as a threshold
   zoom.py         which part of the frame the detector should look at
@@ -91,7 +97,12 @@ scripts/
   forecast_motion.py  Offline two-frame speed increase prediction
   fast_upsample.py    Graph changes behind export_onnx.py --npu-lean (docs/compute)
   energy_ac.py        Chip power and CPU time on AC power, configurations interleaved
-  follow_uav123.py, follow_zoom_check.py   Drone footage: closed loop, detection only
+  follow_uav123.py, follow_slow.py   Following in recorded flights: every frame, slower computers
+  follow_zoom_check.py   What zooming the detector gains, without a follower
+  drone_loop.py       Trackers steer a virtual camera through 4K drone footage
+  drone_sim.py, sitl.sh   The whole system against ArduPilot's simulator, with failures on purpose
+  drone_video.py      Videos of both
+  okutama_shift.py    By how many frames the labels of Okutama-Action are off, per video
   unseen_cache.py, unseen_select.py, unseen_study.py   Accuracy on new footage (docs/unseen)
   timing_limit.py     What better timed detector calls could gain at most
   check_cuts.py       Does anybody stay on screen after a cut to an empty scene?
