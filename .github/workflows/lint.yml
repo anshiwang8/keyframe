@@ -51,6 +51,7 @@ jobs:
         with:
           python-version: "3.11"
       # Full offline suite incl. scheduler tests needs scikit-learn, Pillow and onnx.
-      - run: python -m pip install numpy pandas opencv-python-headless pytest scikit-learn Pillow onnx
+      # pymavlink: what the drone link puts on the wire.
+      - run: python -m pip install numpy pandas opencv-python-headless pytest scikit-learn Pillow onnx pymavlink
       - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: python -m pytest -q

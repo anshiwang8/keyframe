@@ -1,0 +1,6 @@
+{"config": "zoom3", "part": "test", "clips": 31, "frames": 7368, "threads": 1, "calls_per_frame": 0.4486, "cpu_ms": 5.93, "wall_ms": 10.21, "wall_p95": 22.04}
+{"config": "zoom1", "part": "test", "clips": 31, "frames": 7368, "threads": 1, "calls_per_frame": 1.0, "cpu_ms": 11.8, "wall_ms": 21.12, "wall_p95": 22.78}
+{"config": "full1", "part": "test", "clips": 31, "frames": 7368, "threads": 1, "calls_per_frame": 1.0, "cpu_ms": 11.89, "wall_ms": 21.15, "wall_p95": 22.83}
+{"config": "zoom3@n", "part": "test", "clips": 31, "frames": 7368, "threads": 1, "calls_per_frame": 0.4529, "cpu_ms": 4.58, "wall_ms": 7.24, "wall_p95": 15.11}
+{"config": "zoom1@n", "part": "test", "clips": 31, "frames": 7368, "threads": 1, "calls_per_frame": 1.0, "cpu_ms": 8.32, "wall_ms": 14.28, "wall_p95": 15.68}
+{"config": "full1@n", "part": "test", "clips": 31, "frames": 7368, "threads": 1, "calls_per_frame": 1.0, "cpu_ms": 8.36, "wall_ms": 14.22, "wall_p95": 15.64}

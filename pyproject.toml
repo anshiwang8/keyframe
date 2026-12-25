@@ -24,6 +24,9 @@ npu = ["onnx>=1.16", "onnxruntime-windowsml>=1.23", "psutil>=5.9", "pandas",
        "wasdk-Microsoft.Windows.AI.MachineLearning[all]>=1.8,<1.9",
        "wasdk-Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap[all]>=1.8,<1.9"]
 
+# steering a drone that speaks MAVLink (python -m keyframe_lab.drone --link ...)
+drone = ["pymavlink>=2.4.41"]
+
 [tool.setuptools]
 packages = ["keyframe_lab"]
 

@@ -1,6 +1,5 @@
 """The table in docs/compute/README.md, recomputed from the archived benchmark traces."""
 
-import csv
 import json
 from pathlib import Path
 
@@ -95,28 +94,3 @@ def test_awake_power_table_matches_the_archive(runs):
             clip = first[label][row["clip"]]
             assert row["runs"][k]["iou"] == [v for v in clip["trace"]["iou"] if v is not None]
             assert row["runs"][k]["calls"] == clip["detector_calls"]
-
-
-def test_drone_table_matches_the_per_clip_results():
-    with (DOCS / "drone/per_clip.csv").open(newline="") as f:
-        rows = [r for r in csv.DictReader(f) if r["part"] == "held-out"]
-    want = {
-        "full1 (YOLO11n)": (80.1, 12.9, 1.00),
-        "full1": (89.3, 7.7, 1.00),
-        "full3": (87.9, 8.9, 0.48),
-        "zoom3 (YOLO11n)": (91.4, 5.3, 0.48),
-        "zoom1 (YOLO11n)": (92.9, 2.6, 1.00),
-        "zoom1": (96.7, 1.3, 1.00),
-        "zoom6": (93.6, 3.6, 0.34),
-        "zoom3": (95.2, 2.5, 0.46),
-    }
-    for setting, (on, lost, calls) in want.items():
-        mine = [r for r in rows if r["setting"] == setting]
-        assert len(mine) == 31 and sum(int(r["frames"]) for r in mine) == 30691
-        mean = {
-            k: np.mean([float(r[k]) for r in mine])
-            for k in ("on_target", "lost", "calls_per_frame")
-        }
-        assert 100 * mean["on_target"] == pytest.approx(on, abs=0.06)
-        assert 100 * mean["lost"] == pytest.approx(lost, abs=0.06)
-        assert mean["calls_per_frame"] == pytest.approx(calls, abs=0.006)

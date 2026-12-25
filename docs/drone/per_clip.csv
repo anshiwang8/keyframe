@@ -1,297 +1,297 @@
 part,setting,clip,flight,frames,on_target,auc,p20,wrong,lost,calls_per_frame
-tuning,full3,group3_1,group3,1567,0.9885,0.6184,0.9962,0.0038,0.0,0.947
-tuning,full3,group3_2,group3,1261,0.8257,0.532,0.8311,0.0494,0.0332,0.7405
-tuning,full3,group3_3,group3,1543,0.3651,0.2536,0.3651,0.6226,0.0,0.5363
-tuning,full3,group3_4,group3,1159,0.9809,0.5491,0.9809,0.0,0.0191,0.5812
-tuning,full3,person10,person10,1021,0.6136,0.5209,0.6136,0.3852,0.0012,0.3922
-tuning,full3,person11,person11,721,1.0,0.7806,1.0,0.0,0.0,0.4569
-tuning,full3,person12_1,person12,601,0.9917,0.701,0.9967,0.0,0.0,0.3583
-tuning,full3,person12_2,person12,1021,0.9578,0.6191,0.9567,0.0,0.037,0.4255
-tuning,full3,person13,person13,883,0.9819,0.6768,0.9796,0.0,0.0181,0.3628
-tuning,full3,person15,person15,1339,0.9948,0.7995,0.9955,0.0,0.0045,0.3513
-tuning,full3,person19_1,person19,1243,0.9372,0.8402,0.9303,0.0,0.0628,0.4412
-tuning,full3,person19_2,person19,1549,0.9993,0.8868,0.9993,0.0,0.0007,0.3792
-tuning,full3,person19_3,person19,1567,0.7791,0.563,0.7791,0.0525,0.1683,0.5843
-tuning,full3,person23,person23,397,0.9722,0.6171,0.8056,0.0,0.0,0.3561
-tuning,full3,person2_1,person2,1189,1.0,0.7171,1.0,0.0,0.0,0.3333
-tuning,full3,person2_2,person2,1435,0.9979,0.6631,0.9874,0.0,0.0,0.3333
-tuning,full3,person3,person3,643,1.0,0.8132,1.0,0.0,0.0,0.3364
-tuning,full3,person6,person6,901,1.0,0.8433,1.0,0.0,0.0,0.3356
-tuning,full3,person9,person9,661,0.4453,0.3794,0.4389,0.4984,0.0,0.4939
-tuning,full3,wakeboard2,wakeboard2,733,0.9126,0.6144,0.8005,0.0055,0.0,0.3962
-tuning,full3,wakeboard4,wakeboard4,697,0.9641,0.7308,0.9626,0.0057,0.0,0.3635
-tuning,full3,wakeboard5,wakeboard5,1675,0.6971,0.4896,0.6565,0.0,0.2682,0.5681
-tuning,full3,wakeboard6,wakeboard6,1165,0.9424,0.7286,0.9527,0.0043,0.0,0.3746
-tuning,full3,wakeboard7,wakeboard7,199,0.5505,0.4211,0.5606,0.0303,0.3838,0.6616
-tuning,zoom3,group3_1,group3,1567,0.9955,0.6488,1.0,0.0,0.0,0.9962
-tuning,zoom3,group3_2,group3,1261,0.9003,0.5782,0.9003,0.0018,0.0593,0.819
-tuning,zoom3,group3_3,group3,1543,0.9844,0.646,0.9896,0.0,0.0,0.5292
-tuning,zoom3,group3_4,group3,1159,0.9845,0.5594,0.9873,0.0,0.0118,0.5812
-tuning,zoom3,person10,person10,1021,0.6124,0.5201,0.6124,0.3852,0.0023,0.3922
-tuning,zoom3,person11,person11,721,0.9986,0.7648,0.9944,0.0,0.0,0.4486
-tuning,zoom3,person12_1,person12,601,1.0,0.6968,1.0,0.0,0.0,0.34
-tuning,zoom3,person12_2,person12,1021,0.9736,0.636,0.9747,0.0,0.019,0.4167
-tuning,zoom3,person13,person13,883,1.0,0.6735,1.0,0.0,0.0,0.3401
-tuning,zoom3,person15,person15,1339,0.997,0.7888,0.9993,0.0007,0.0007,0.3528
-tuning,zoom3,person19_1,person19,1243,0.9459,0.8492,0.9294,0.0,0.0541,0.4388
-tuning,zoom3,person19_2,person19,1549,0.9802,0.8738,0.9728,0.0,0.0198,0.3928
-tuning,zoom3,person19_3,person19,1567,0.8647,0.6448,0.8647,0.0518,0.0835,0.5498
-tuning,zoom3,person23,person23,397,0.9773,0.599,0.7879,0.0,0.0,0.3409
-tuning,zoom3,person2_1,person2,1189,1.0,0.7084,1.0,0.0,0.0,0.335
-tuning,zoom3,person2_2,person2,1435,0.9993,0.6714,0.9923,0.0,0.0,0.3333
-tuning,zoom3,person3,person3,643,1.0,0.825,1.0,0.0,0.0,0.3349
-tuning,zoom3,person6,person6,901,1.0,0.8398,1.0,0.0,0.0,0.3333
-tuning,zoom3,person9,person9,661,0.955,0.7939,0.9453,0.0402,0.0,0.4712
-tuning,zoom3,wakeboard2,wakeboard2,733,0.9413,0.64,0.8374,0.0,0.0,0.3852
-tuning,zoom3,wakeboard4,wakeboard4,697,0.9871,0.7548,0.9698,0.0029,0.0,0.3664
-tuning,zoom3,wakeboard5,wakeboard5,1675,0.902,0.6358,0.8662,0.0,0.0812,0.4474
-tuning,zoom3,wakeboard6,wakeboard6,1165,0.9167,0.7365,0.9278,0.0241,0.0,0.3445
-tuning,zoom3,wakeboard7,wakeboard7,199,0.9394,0.7201,0.9545,0.0,0.0,0.4394
-held-out,full1,group1_1,group1,1333,0.9835,0.7452,0.9835,0.0,0.0,1.0
-held-out,full1,group1_2,group1,1183,0.9805,0.7609,0.9687,0.0008,0.0,1.0
-held-out,full1,group1_3,group1,1411,0.7064,0.4031,0.7184,0.2433,0.0,1.0
-held-out,full1,group1_4,group1,949,0.5949,0.3604,0.5939,0.3481,0.0,1.0
-held-out,full1,group2_1,group2,907,0.9964,0.7617,0.9964,0.0036,0.0,1.0
-held-out,full1,group2_2,group2,865,0.9941,0.7247,0.9929,0.0,0.0,1.0
-held-out,full1,group2_3,group2,913,0.783,0.5594,0.7855,0.132,0.052,1.0
+tuning,full3,group3_1,group3,1567,0.9891,0.6188,0.9962,0.0032,0.0,0.9444
+tuning,full3,group3_2,group3,1261,0.9003,0.5571,0.9057,0.0,0.0647,0.7794
+tuning,full3,group3_3,group3,1543,0.3547,0.2413,0.3651,0.6226,0.0,0.5558
+tuning,full3,group3_4,group3,1159,0.8364,0.4662,0.8373,0.04,0.1136,0.5622
+tuning,full3,person10,person10,1021,0.6136,0.5225,0.6136,0.3852,0.0012,0.3892
+tuning,full3,person11,person11,721,1.0,0.7843,1.0,0.0,0.0,0.4569
+tuning,full3,person12_1,person12,601,0.9967,0.7052,0.9967,0.0,0.0,0.3583
+tuning,full3,person12_2,person12,1021,0.9662,0.6333,0.9652,0.0,0.0285,0.4255
+tuning,full3,person13,person13,883,0.9875,0.6826,0.9853,0.0,0.0125,0.3571
+tuning,full3,person15,person15,1339,0.9963,0.8006,0.9993,0.0007,0.0,0.3453
+tuning,full3,person19_1,person19,1243,0.9913,0.8612,0.939,0.0,0.0087,0.3728
+tuning,full3,person19_2,person19,1549,0.9986,0.8853,0.9986,0.0,0.0014,0.3721
+tuning,full3,person19_3,person19,1567,0.8245,0.5823,0.8187,0.0547,0.1209,0.516
+tuning,full3,person23,person23,397,0.9646,0.6034,0.8005,0.0177,0.0,0.4015
+tuning,full3,person2_1,person2,1189,1.0,0.7197,1.0,0.0,0.0,0.3333
+tuning,full3,person2_2,person2,1435,0.9979,0.6649,0.9874,0.0,0.0,0.3333
+tuning,full3,person3,person3,643,1.0,0.8152,1.0,0.0,0.0,0.3364
+tuning,full3,person6,person6,901,1.0,0.845,1.0,0.0,0.0,0.3356
+tuning,full3,person9,person9,661,0.9936,0.7895,0.9373,0.0,0.0,0.4833
+tuning,full3,wakeboard2,wakeboard2,733,0.9577,0.6993,0.9577,0.0027,0.0342,0.3784
+tuning,full3,wakeboard4,wakeboard4,697,0.9928,0.7988,0.9971,0.0,0.0,0.3477
+tuning,full3,wakeboard5,wakeboard5,1675,0.7658,0.5624,0.7676,0.0012,0.2288,0.5173
+tuning,full3,wakeboard6,wakeboard6,1165,0.9991,0.8057,0.9966,0.0,0.0,0.3471
+tuning,full3,wakeboard7,wakeboard7,199,0.5909,0.4606,0.5909,0.0101,0.3838,0.6364
+tuning,zoom3,group3_1,group3,1567,0.9955,0.6492,1.0,0.0,0.0,0.9936
+tuning,zoom3,group3_2,group3,1261,0.9066,0.58,0.9084,0.0,0.0656,0.8222
+tuning,zoom3,group3_3,group3,1543,0.9987,0.6506,0.9987,0.0,0.0,0.5435
+tuning,zoom3,group3_4,group3,1159,0.9782,0.5559,0.9782,0.0018,0.0136,0.5872
+tuning,zoom3,person10,person10,1021,0.6136,0.5046,0.5679,0.3841,0.0023,0.4225
+tuning,zoom3,person11,person11,721,1.0,0.7675,0.9931,0.0,0.0,0.4542
+tuning,zoom3,person12_1,person12,601,0.995,0.7013,0.995,0.0,0.0,0.3567
+tuning,zoom3,person12_2,person12,1021,0.9683,0.6296,0.9715,0.0,0.0243,0.4088
+tuning,zoom3,person13,person13,883,1.0,0.6783,1.0,0.0,0.0,0.3424
+tuning,zoom3,person15,person15,1339,0.9963,0.7896,1.0,0.0,0.0,0.3498
+tuning,zoom3,person19_1,person19,1243,0.9939,0.8661,0.939,0.0,0.0061,0.3688
+tuning,zoom3,person19_2,person19,1549,0.998,0.8959,0.998,0.0,0.002,0.3669
+tuning,zoom3,person19_3,person19,1567,0.8878,0.6523,0.8683,0.0532,0.059,0.5281
+tuning,zoom3,person23,person23,397,0.9747,0.5771,0.8081,0.0177,0.0,0.3788
+tuning,zoom3,person2_1,person2,1189,1.0,0.7121,1.0,0.0,0.0,0.3342
+tuning,zoom3,person2_2,person2,1435,1.0,0.6728,0.993,0.0,0.0,0.3333
+tuning,zoom3,person3,person3,643,1.0,0.8248,1.0,0.0,0.0,0.3333
+tuning,zoom3,person6,person6,901,1.0,0.8393,1.0,0.0,0.0,0.3333
+tuning,zoom3,person9,person9,661,0.9984,0.8325,0.9887,0.0,0.0,0.4697
+tuning,zoom3,wakeboard2,wakeboard2,733,1.0,0.7532,1.0,0.0,0.0,0.3757
+tuning,zoom3,wakeboard4,wakeboard4,697,1.0,0.8081,1.0,0.0,0.0,0.342
+tuning,zoom3,wakeboard5,wakeboard5,1675,0.9194,0.6814,0.9211,0.0072,0.0687,0.4026
+tuning,zoom3,wakeboard6,wakeboard6,1165,0.9966,0.8291,0.994,0.0,0.0,0.3436
+tuning,zoom3,wakeboard7,wakeboard7,199,1.0,0.843,1.0,0.0,0.0,0.3333
+held-out,full1,group1_1,group1,1333,0.6817,0.5173,0.6817,0.265,0.0,1.0
+held-out,full1,group1_2,group1,1183,0.9856,0.7652,0.9738,0.0,0.0,1.0
+held-out,full1,group1_3,group1,1411,0.9582,0.5521,0.9759,0.0,0.0,1.0
+held-out,full1,group1_4,group1,949,1.0,0.6043,0.9831,0.0,0.0,1.0
+held-out,full1,group2_1,group2,907,0.907,0.6972,0.907,0.0906,0.0024,1.0
+held-out,full1,group2_2,group2,865,0.3306,0.2537,0.3282,0.6411,0.0,1.0
+held-out,full1,group2_3,group2,913,0.8972,0.6242,0.9429,0.0368,0.0216,1.0
 held-out,full1,person1,person1,799,1.0,0.8305,1.0,0.0,0.0,1.0
-held-out,full1,person14_1,person14,847,0.9777,0.7517,0.9777,0.0,0.0223,1.0
-held-out,full1,person14_2,person14,967,0.999,0.7639,1.0,0.0,0.0,1.0
-held-out,full1,person14_3,person14,1111,0.9928,0.7568,0.9955,0.0,0.0027,1.0
-held-out,full1,person16,person16,1147,0.9662,0.7848,0.972,0.0,0.028,1.0
-held-out,full1,person17_1,person17,1501,0.9938,0.7323,0.9938,0.0,0.0035,1.0
+held-out,full1,person14_1,person14,847,0.979,0.7525,0.9864,0.0087,0.005,1.0
+held-out,full1,person14_2,person14,967,0.999,0.7643,1.0,0.0,0.0,1.0
+held-out,full1,person14_3,person14,1111,0.9991,0.7651,1.0,0.0,0.0,1.0
+held-out,full1,person16,person16,1147,0.9653,0.7853,0.972,0.0,0.028,1.0
+held-out,full1,person17_1,person17,1501,0.9903,0.7298,0.9903,0.0,0.0069,1.0
 held-out,full1,person17_2,person17,847,1.0,0.7913,1.0,0.0,0.0,1.0
-held-out,full1,person18,person18,1393,0.9871,0.7402,0.8434,0.0,0.0129,1.0
-held-out,full1,person20,person20,1783,1.0,0.8172,0.9068,0.0,0.0,1.0
-held-out,full1,person21,person21,487,0.0144,0.0124,0.0144,0.0,0.9856,1.0
-held-out,full1,person22,person22,199,1.0,0.7439,1.0,0.0,0.0,1.0
-held-out,full1,person4_1,person4,1501,0.9967,0.7657,0.994,0.0,0.0,1.0
+held-out,full1,person18,person18,1393,1.0,0.7537,0.8721,0.0,0.0,1.0
+held-out,full1,person20,person20,1783,1.0,0.8172,0.9108,0.0,0.0,1.0
+held-out,full1,person21,person21,487,0.0144,0.0114,0.0144,0.0,0.9856,1.0
+held-out,full1,person22,person22,199,1.0,0.7499,1.0,0.0,0.0,1.0
+held-out,full1,person4_1,person4,1501,0.9967,0.766,0.994,0.0,0.0,1.0
 held-out,full1,person4_2,person4,1243,1.0,0.8498,1.0,0.0,0.0,1.0
 held-out,full1,person5_1,person5,877,1.0,0.8703,1.0,0.0,0.0,1.0
 held-out,full1,person5_2,person5,1225,1.0,0.8615,1.0,0.0,0.0,1.0
 held-out,full1,person7_1,person7,1249,1.0,0.8684,1.0,0.0,0.0,1.0
-held-out,full1,person7_2,person7,817,1.0,0.8728,1.0,0.0,0.0,1.0
+held-out,full1,person7_2,person7,817,0.9963,0.8706,0.9975,0.0,0.0,1.0
 held-out,full1,person8_1,person8,1075,0.999,0.9119,0.999,0.0,0.001,1.0
 held-out,full1,person8_2,person8,451,1.0,0.9186,1.0,0.0,0.0,1.0
-held-out,full1,wakeboard1,wakeboard1,421,1.0,0.8141,1.0,0.0,0.0,1.0
-held-out,full1,wakeboard10,wakeboard10,469,0.015,0.0123,0.015,0.0,0.985,1.0
-held-out,full1,wakeboard3,wakeboard3,823,0.9745,0.6711,0.9793,0.0,0.0207,1.0
-held-out,full1,wakeboard8,wakeboard8,1543,0.725,0.5194,0.727,0.0,0.273,1.0
-held-out,full1,wakeboard9,wakeboard9,355,0.9972,0.7057,1.0,0.0,0.0,1.0
-held-out,full1 (YOLO11n),group1_1,group1,1333,0.9872,0.745,0.9782,0.0,0.0,1.0
-held-out,full1 (YOLO11n),group1_2,group1,1183,0.9772,0.7385,0.9628,0.0,0.0,1.0
-held-out,full1 (YOLO11n),group1_3,group1,1411,0.5709,0.3196,0.5213,0.2525,0.0,1.0
-held-out,full1 (YOLO11n),group1_4,group1,949,0.5274,0.328,0.5222,0.3576,0.0,1.0
-held-out,full1 (YOLO11n),group2_1,group2,907,0.4613,0.3339,0.4589,0.4482,0.0,1.0
-held-out,full1 (YOLO11n),group2_2,group2,865,0.7155,0.5111,0.7166,0.2503,0.0,1.0
-held-out,full1 (YOLO11n),group2_3,group2,913,0.7157,0.446,0.7107,0.0876,0.0,1.0
-held-out,full1 (YOLO11n),person1,person1,799,0.9774,0.8119,0.9774,0.0,0.0226,1.0
-held-out,full1 (YOLO11n),person14_1,person14,847,0.9579,0.731,0.9728,0.0149,0.0,1.0
-held-out,full1 (YOLO11n),person14_2,person14,967,0.9493,0.7072,0.9534,0.0,0.0466,1.0
-held-out,full1 (YOLO11n),person14_3,person14,1111,0.9703,0.7009,0.973,0.0,0.0252,1.0
-held-out,full1 (YOLO11n),person16,person16,1147,0.919,0.7447,0.9142,0.0,0.08,1.0
-held-out,full1 (YOLO11n),person17_1,person17,1501,0.975,0.7327,0.9674,0.0,0.0222,1.0
-held-out,full1 (YOLO11n),person17_2,person17,847,0.3936,0.3131,0.3936,0.0,0.6064,1.0
-held-out,full1 (YOLO11n),person18,person18,1393,0.9705,0.7282,0.842,0.0,0.0295,1.0
-held-out,full1 (YOLO11n),person20,person20,1783,0.9966,0.8048,0.8967,0.0,0.0034,1.0
-held-out,full1 (YOLO11n),person21,person21,487,0.0144,0.0124,0.0144,0.0,0.9856,1.0
-held-out,full1 (YOLO11n),person22,person22,199,0.702,0.4916,0.702,0.0,0.298,1.0
-held-out,full1 (YOLO11n),person4_1,person4,1501,0.9953,0.7586,0.9927,0.0,0.0013,1.0
-held-out,full1 (YOLO11n),person4_2,person4,1243,0.9928,0.8451,0.9928,0.0,0.0072,1.0
-held-out,full1 (YOLO11n),person5_1,person5,877,1.0,0.8723,1.0,0.0,0.0,1.0
-held-out,full1 (YOLO11n),person5_2,person5,1225,1.0,0.8449,1.0,0.0,0.0,1.0
-held-out,full1 (YOLO11n),person7_1,person7,1249,0.9652,0.803,0.961,0.0,0.0204,1.0
-held-out,full1 (YOLO11n),person7_2,person7,817,0.9522,0.7869,0.9412,0.0,0.0478,1.0
-held-out,full1 (YOLO11n),person8_1,person8,1075,0.999,0.8991,0.999,0.0,0.001,1.0
-held-out,full1 (YOLO11n),person8_2,person8,451,1.0,0.904,1.0,0.0,0.0,1.0
-held-out,full1 (YOLO11n),wakeboard1,wakeboard1,421,1.0,0.7832,0.9929,0.0,0.0,1.0
-held-out,full1 (YOLO11n),wakeboard10,wakeboard10,469,0.015,0.0123,0.015,0.0,0.985,1.0
-held-out,full1 (YOLO11n),wakeboard3,wakeboard3,823,0.8929,0.6292,0.8929,0.0,0.1034,1.0
-held-out,full1 (YOLO11n),wakeboard8,wakeboard8,1543,0.3833,0.2592,0.3826,0.0039,0.6089,1.0
-held-out,full1 (YOLO11n),wakeboard9,wakeboard9,355,0.8616,0.5812,0.904,0.0,0.096,1.0
-held-out,full3,group1_1,group1,1333,0.9835,0.7441,0.9835,0.0,0.0,0.5983
-held-out,full3,group1_2,group1,1183,0.9856,0.7645,0.9746,0.0,0.0,0.6007
-held-out,full3,group1_3,group1,1411,0.7043,0.403,0.717,0.2433,0.0,0.7383
-held-out,full3,group1_4,group1,949,0.5886,0.3597,0.5844,0.3407,0.0,0.7479
-held-out,full3,group2_1,group2,907,0.9976,0.7607,0.9976,0.0024,0.0,0.5232
-held-out,full3,group2_2,group2,865,0.9811,0.7041,0.9882,0.0,0.0,0.3889
-held-out,full3,group2_3,group2,913,0.7614,0.5518,0.7614,0.1472,0.0254,0.6316
-held-out,full3,person1,person1,799,1.0,0.8298,1.0,0.0,0.0,0.3333
-held-out,full3,person14_1,person14,847,0.9777,0.7455,0.979,0.0,0.021,0.4326
-held-out,full3,person14_2,person14,967,1.0,0.7569,1.0,0.0,0.0,0.3913
-held-out,full3,person14_3,person14,1111,0.9982,0.76,0.9991,0.0,0.0009,0.3865
-held-out,full3,person16,person16,1147,0.9701,0.7871,0.972,0.0,0.028,0.5253
-held-out,full3,person17_1,person17,1501,0.9938,0.7295,0.9938,0.0,0.0035,0.366
-held-out,full3,person17_2,person17,847,1.0,0.7914,1.0,0.0,0.0,0.3333
-held-out,full3,person18,person18,1393,0.9885,0.738,0.8405,0.0,0.0115,0.3491
-held-out,full3,person20,person20,1783,1.0,0.8122,0.8956,0.0,0.0,0.413
-held-out,full3,person21,person21,487,0.0144,0.0124,0.0144,0.0,0.9856,1.0
-held-out,full3,person22,person22,199,1.0,0.7318,1.0,0.0,0.0,0.3889
-held-out,full3,person4_1,person4,1501,0.996,0.7644,0.994,0.0,0.0,0.3813
-held-out,full3,person4_2,person4,1243,1.0,0.8477,1.0,0.0,0.0,0.3333
-held-out,full3,person5_1,person5,877,1.0,0.8638,1.0,0.0,0.0,0.3333
-held-out,full3,person5_2,person5,1225,1.0,0.8574,1.0,0.0,0.0,0.3342
-held-out,full3,person7_1,person7,1249,1.0,0.843,0.9992,0.0,0.0,0.3734
-held-out,full3,person7_2,person7,817,0.9755,0.8089,0.9743,0.0,0.0245,0.3652
-held-out,full3,person8_1,person8,1075,0.999,0.8989,0.998,0.0,0.001,0.3818
-held-out,full3,person8_2,person8,451,1.0,0.8972,1.0,0.0,0.0,0.3333
-held-out,full3,wakeboard1,wakeboard1,421,1.0,0.8134,0.9976,0.0,0.0,0.3524
-held-out,full3,wakeboard10,wakeboard10,469,0.015,0.0123,0.015,0.0,0.985,1.0
-held-out,full3,wakeboard3,wakeboard3,823,0.9793,0.6665,0.9757,0.0,0.0195,0.3942
-held-out,full3,wakeboard8,wakeboard8,1543,0.3359,0.238,0.3424,0.0006,0.655,0.8126
-held-out,full3,wakeboard9,wakeboard9,355,0.9915,0.6898,1.0,0.0,0.0,0.3955
-held-out,zoom1,group1_1,group1,1333,0.997,0.7594,0.994,0.0,0.0,1.0
-held-out,zoom1,group1_2,group1,1183,0.9882,0.7787,0.9865,0.0,0.0,1.0
-held-out,zoom1,group1_3,group1,1411,0.9681,0.561,0.9667,0.0,0.0,1.0
-held-out,zoom1,group1_4,group1,949,0.8903,0.5318,0.8871,0.0517,0.0,1.0
-held-out,zoom1,group2_1,group2,907,0.9726,0.7256,0.9738,0.0155,0.0,1.0
-held-out,zoom1,group2_2,group2,865,0.9976,0.7225,0.9988,0.0,0.0,1.0
-held-out,zoom1,group2_3,group2,913,0.8947,0.6497,0.8947,0.0393,0.0622,1.0
-held-out,zoom1,person1,person1,799,1.0,0.8304,1.0,0.0,0.0,1.0
-held-out,zoom1,person14_1,person14,847,0.9901,0.7723,0.9901,0.0,0.0099,1.0
-held-out,zoom1,person14_2,person14,967,0.999,0.7367,1.0,0.0,0.0,1.0
-held-out,zoom1,person14_3,person14,1111,0.9982,0.7739,1.0,0.0,0.0,1.0
-held-out,zoom1,person16,person16,1147,0.9576,0.7791,0.9605,0.0,0.0328,1.0
-held-out,zoom1,person17_1,person17,1501,0.9743,0.7263,0.9757,0.0187,0.0028,1.0
-held-out,zoom1,person17_2,person17,847,1.0,0.8033,1.0,0.0,0.0,1.0
-held-out,zoom1,person18,person18,1393,0.9993,0.7489,0.8556,0.0,0.0007,1.0
-held-out,zoom1,person20,person20,1783,1.0,0.817,0.908,0.0,0.0,1.0
-held-out,zoom1,person21,person21,487,0.4424,0.3175,0.4424,0.3272,0.2305,1.0
-held-out,zoom1,person22,person22,199,1.0,0.8102,1.0,0.0,0.0,1.0
-held-out,zoom1,person4_1,person4,1501,0.9967,0.7724,0.9947,0.0,0.0,1.0
-held-out,zoom1,person4_2,person4,1243,1.0,0.8555,1.0,0.0,0.0,1.0
-held-out,zoom1,person5_1,person5,877,1.0,0.8596,1.0,0.0,0.0,1.0
-held-out,zoom1,person5_2,person5,1225,1.0,0.8566,1.0,0.0,0.0,1.0
-held-out,zoom1,person7_1,person7,1249,1.0,0.871,1.0,0.0,0.0,1.0
-held-out,zoom1,person7_2,person7,817,1.0,0.8777,1.0,0.0,0.0,1.0
-held-out,zoom1,person8_1,person8,1075,0.998,0.9104,0.998,0.0,0.002,1.0
-held-out,zoom1,person8_2,person8,451,1.0,0.9212,1.0,0.0,0.0,1.0
-held-out,zoom1,wakeboard1,wakeboard1,421,1.0,0.8138,1.0,0.0,0.0,1.0
-held-out,zoom1,wakeboard10,wakeboard10,469,0.9359,0.6283,0.9359,0.0,0.0641,1.0
-held-out,zoom1,wakeboard3,wakeboard3,823,1.0,0.6799,1.0,0.0,0.0,1.0
-held-out,zoom1,wakeboard8,wakeboard8,1543,0.9916,0.7775,0.9916,0.0006,0.0065,1.0
-held-out,zoom1,wakeboard9,wakeboard9,355,0.9944,0.7511,1.0,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),group1_1,group1,1333,0.9977,0.7689,0.9917,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),group1_2,group1,1183,0.9865,0.7779,0.9814,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),group1_3,group1,1411,0.7277,0.4171,0.7199,0.244,0.0,1.0
-held-out,zoom1 (YOLO11n),group1_4,group1,949,0.769,0.476,0.7605,0.1466,0.0,1.0
-held-out,zoom1 (YOLO11n),group2_1,group2,907,0.4744,0.3448,0.4744,0.4768,0.0,1.0
-held-out,zoom1 (YOLO11n),group2_2,group2,865,0.9941,0.7141,0.9882,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),group2_3,group2,913,0.8896,0.5921,0.9099,0.0533,0.0013,1.0
-held-out,zoom1 (YOLO11n),person1,person1,799,0.9962,0.8201,0.9962,0.0,0.0038,1.0
-held-out,zoom1 (YOLO11n),person14_1,person14,847,0.9864,0.7781,0.9864,0.0074,0.0,1.0
-held-out,zoom1 (YOLO11n),person14_2,person14,967,1.0,0.7578,1.0,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),person14_3,person14,1111,0.9964,0.7457,1.0,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),person16,person16,1147,0.9527,0.7838,0.9527,0.0,0.0473,1.0
-held-out,zoom1 (YOLO11n),person17_1,person17,1501,0.991,0.7443,0.991,0.0,0.0055,1.0
-held-out,zoom1 (YOLO11n),person17_2,person17,847,0.9965,0.8072,0.9965,0.0,0.0035,1.0
-held-out,zoom1 (YOLO11n),person18,person18,1393,1.0,0.7506,0.8714,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),person20,person20,1783,1.0,0.8167,0.9097,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),person21,person21,487,0.1502,0.1052,0.1502,0.2058,0.644,1.0
-held-out,zoom1 (YOLO11n),person22,person22,199,1.0,0.7927,1.0,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),person4_1,person4,1501,0.9973,0.7767,0.996,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),person4_2,person4,1243,1.0,0.853,1.0,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),person5_1,person5,877,1.0,0.8601,1.0,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),person5_2,person5,1225,1.0,0.8456,1.0,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),person7_1,person7,1249,1.0,0.8505,0.9958,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),person7_2,person7,817,0.9963,0.8445,0.9963,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),person8_1,person8,1075,0.999,0.909,0.999,0.0,0.001,1.0
-held-out,zoom1 (YOLO11n),person8_2,person8,451,1.0,0.9166,1.0,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),wakeboard1,wakeboard1,421,1.0,0.8078,1.0,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),wakeboard10,wakeboard10,469,0.9316,0.63,0.9316,0.0,0.0684,1.0
-held-out,zoom1 (YOLO11n),wakeboard3,wakeboard3,823,1.0,0.6784,1.0,0.0,0.0,1.0
-held-out,zoom1 (YOLO11n),wakeboard8,wakeboard8,1543,0.978,0.7512,0.9805,0.0,0.0195,1.0
-held-out,zoom1 (YOLO11n),wakeboard9,wakeboard9,355,0.9972,0.7667,1.0,0.0,0.0,1.0
-held-out,zoom3,group1_1,group1,1333,0.9955,0.7577,0.9925,0.0,0.0,0.6104
-held-out,zoom3,group1_2,group1,1183,0.9882,0.7761,0.9831,0.0,0.0,0.6074
-held-out,zoom3,group1_3,group1,1411,0.9596,0.5586,0.9617,0.0,0.0,0.8496
-held-out,zoom3,group1_4,group1,949,0.5865,0.3513,0.5833,0.3428,0.0,0.7975
-held-out,zoom3,group2_1,group2,907,0.9797,0.7264,0.9809,0.0119,0.0,0.6104
-held-out,zoom3,group2_2,group2,865,0.9953,0.726,0.9976,0.0,0.0,0.4039
-held-out,zoom3,group2_3,group2,913,0.934,0.6759,0.9404,0.0127,0.0393,0.7423
-held-out,zoom3,person1,person1,799,1.0,0.8299,1.0,0.0,0.0,0.3333
-held-out,zoom3,person14_1,person14,847,0.9913,0.7697,0.9913,0.0,0.0087,0.5804
-held-out,zoom3,person14_2,person14,967,0.999,0.7351,1.0,0.0,0.0,0.3913
-held-out,zoom3,person14_3,person14,1111,0.9991,0.7678,1.0,0.0,0.0,0.4297
-held-out,zoom3,person16,person16,1147,0.9605,0.7805,0.9643,0.0,0.028,0.5244
-held-out,zoom3,person17_1,person17,1501,0.9924,0.7385,0.9924,0.0,0.0014,0.3647
-held-out,zoom3,person17_2,person17,847,1.0,0.7989,1.0,0.0,0.0,0.3333
-held-out,zoom3,person18,person18,1393,0.9993,0.7451,0.8513,0.0,0.0007,0.3427
-held-out,zoom3,person20,person20,1783,1.0,0.8125,0.8967,0.0,0.0,0.4108
-held-out,zoom3,person21,person21,487,0.2387,0.1518,0.2387,0.1461,0.6152,0.8683
-held-out,zoom3,person22,person22,199,1.0,0.8013,1.0,0.0,0.0,0.3333
-held-out,zoom3,person4_1,person4,1501,0.9973,0.7727,0.994,0.0,0.0,0.3813
-held-out,zoom3,person4_2,person4,1243,1.0,0.8519,1.0,0.0,0.0,0.3333
-held-out,zoom3,person5_1,person5,877,1.0,0.8551,1.0,0.0,0.0,0.3333
-held-out,zoom3,person5_2,person5,1225,1.0,0.8521,1.0,0.0,0.0,0.3333
-held-out,zoom3,person7_1,person7,1249,1.0,0.8437,0.9992,0.0,0.0,0.3686
-held-out,zoom3,person7_2,person7,817,0.9718,0.8082,0.9706,0.0012,0.0233,0.3713
-held-out,zoom3,person8_1,person8,1075,0.999,0.8992,0.997,0.0,0.001,0.3818
-held-out,zoom3,person8_2,person8,451,1.0,0.8984,1.0,0.0,0.0,0.3333
-held-out,zoom3,wakeboard1,wakeboard1,421,1.0,0.8119,1.0,0.0,0.0,0.3429
-held-out,zoom3,wakeboard10,wakeboard10,469,0.9594,0.6958,0.9594,0.0,0.0406,0.3974
-held-out,zoom3,wakeboard3,wakeboard3,823,1.0,0.6727,0.9951,0.0,0.0,0.3528
-held-out,zoom3,wakeboard8,wakeboard8,1543,0.9812,0.7555,0.9844,0.0052,0.0032,0.3632
-held-out,zoom3,wakeboard9,wakeboard9,355,0.9915,0.753,1.0,0.0,0.0,0.3588
-held-out,zoom3 (YOLO11n),group1_1,group1,1333,0.9962,0.7641,0.9932,0.0,0.0,0.6749
-held-out,zoom3 (YOLO11n),group1_2,group1,1183,0.9865,0.7817,0.9831,0.0,0.0,0.6074
-held-out,zoom3 (YOLO11n),group1_3,group1,1411,0.9582,0.5636,0.9667,0.0,0.0,0.8553
-held-out,zoom3 (YOLO11n),group1_4,group1,949,0.7068,0.4354,0.6983,0.2289,0.0,0.7722
-held-out,zoom3 (YOLO11n),group2_1,group2,907,0.4684,0.3401,0.4684,0.4815,0.0024,0.5552
-held-out,zoom3 (YOLO11n),group2_2,group2,865,0.9941,0.707,0.9929,0.0,0.0,0.412
-held-out,zoom3 (YOLO11n),group2_3,group2,913,0.9302,0.6517,0.9518,0.0203,0.0,0.7171
-held-out,zoom3 (YOLO11n),person1,person1,799,1.0,0.8261,1.0,0.0,0.0,0.3358
-held-out,zoom3 (YOLO11n),person14_1,person14,847,0.9851,0.7762,0.9851,0.0087,0.0,0.552
-held-out,zoom3 (YOLO11n),person14_2,person14,967,1.0,0.7611,1.0,0.0,0.0,0.4193
-held-out,zoom3 (YOLO11n),person14_3,person14,1111,0.9991,0.7455,1.0,0.0,0.0,0.4396
-held-out,zoom3 (YOLO11n),person16,person16,1147,0.945,0.7785,0.946,0.0,0.0492,0.4799
-held-out,zoom3 (YOLO11n),person17_1,person17,1501,0.9924,0.7466,0.9924,0.0,0.0049,0.3687
-held-out,zoom3 (YOLO11n),person17_2,person17,847,0.9965,0.808,0.9965,0.0,0.0035,0.344
-held-out,zoom3 (YOLO11n),person18,person18,1393,1.0,0.7486,0.8671,0.0,0.0,0.3506
-held-out,zoom3 (YOLO11n),person20,person20,1783,1.0,0.813,0.9068,0.0,0.0,0.4265
-held-out,zoom3 (YOLO11n),person21,person21,487,0.1029,0.0739,0.1029,0.0,0.8971,0.9547
-held-out,zoom3 (YOLO11n),person22,person22,199,1.0,0.7872,1.0,0.0,0.0,0.3333
-held-out,zoom3 (YOLO11n),person4_1,person4,1501,0.9967,0.7768,0.994,0.0,0.0,0.38
-held-out,zoom3 (YOLO11n),person4_2,person4,1243,1.0,0.851,1.0,0.0,0.0,0.3341
-held-out,zoom3 (YOLO11n),person5_1,person5,877,1.0,0.8587,1.0,0.0,0.0,0.3333
-held-out,zoom3 (YOLO11n),person5_2,person5,1225,1.0,0.8422,1.0,0.0,0.0,0.3333
-held-out,zoom3 (YOLO11n),person7_1,person7,1249,0.9992,0.8293,0.9992,0.0,0.0008,0.3814
-held-out,zoom3 (YOLO11n),person7_2,person7,817,0.9681,0.7836,0.9632,0.0,0.0306,0.3824
-held-out,zoom3 (YOLO11n),person8_1,person8,1075,0.999,0.8984,0.997,0.0,0.001,0.3818
-held-out,zoom3 (YOLO11n),person8_2,person8,451,1.0,0.8923,1.0,0.0,0.0,0.3333
-held-out,zoom3 (YOLO11n),wakeboard1,wakeboard1,421,1.0,0.807,1.0,0.0,0.0,0.3571
-held-out,zoom3 (YOLO11n),wakeboard10,wakeboard10,469,0.7265,0.5071,0.7265,0.0,0.2735,0.7543
-held-out,zoom3 (YOLO11n),wakeboard3,wakeboard3,823,0.9976,0.6692,0.9878,0.0,0.0,0.3577
-held-out,zoom3 (YOLO11n),wakeboard8,wakeboard8,1543,0.5914,0.4406,0.5973,0.0065,0.3936,0.6239
-held-out,zoom3 (YOLO11n),wakeboard9,wakeboard9,355,0.9859,0.7596,1.0,0.0,0.0,0.3729
-held-out,zoom6,group1_1,group1,1333,0.9977,0.7559,0.9947,0.0,0.0,0.4977
-held-out,zoom6,group1_2,group1,1183,0.9882,0.7753,0.9848,0.0,0.0,0.4983
-held-out,zoom6,group1_3,group1,1411,0.9489,0.5565,0.9638,0.0,0.0,0.7908
-held-out,zoom6,group1_4,group1,949,0.8249,0.4934,0.8186,0.115,0.0,0.7753
-held-out,zoom6,group2_1,group2,907,0.9797,0.7204,0.9809,0.0107,0.0012,0.5508
-held-out,zoom6,group2_2,group2,865,0.5891,0.4382,0.5903,0.379,0.0,0.3067
-held-out,zoom6,group2_3,group2,913,0.9048,0.6563,0.9226,0.0393,0.0444,0.7094
-held-out,zoom6,person1,person1,799,1.0,0.8244,1.0,0.0,0.0,0.1667
-held-out,zoom6,person14_1,person14,847,0.9864,0.7654,0.9864,0.0,0.0136,0.5355
-held-out,zoom6,person14_2,person14,967,0.9928,0.7229,1.0,0.0,0.0,0.2919
-held-out,zoom6,person14_3,person14,1111,0.9919,0.7375,1.0,0.0,0.0,0.3
-held-out,zoom6,person16,person16,1147,0.9556,0.779,0.9585,0.0,0.028,0.3839
-held-out,zoom6,person17_1,person17,1501,0.9938,0.7351,0.9951,0.0,0.0021,0.212
-held-out,zoom6,person17_2,person17,847,1.0,0.7868,1.0,0.0,0.0,0.1667
-held-out,zoom6,person18,person18,1393,1.0,0.7384,0.842,0.0,0.0,0.171
-held-out,zoom6,person20,person20,1783,1.0,0.7985,0.8889,0.0,0.0,0.2536
-held-out,zoom6,person21,person21,487,0.2119,0.1488,0.2119,0.0494,0.7387,0.8868
-held-out,zoom6,person22,person22,199,1.0,0.7792,1.0,0.0,0.0,0.1667
-held-out,zoom6,person4_1,person4,1501,0.9967,0.7663,0.9933,0.0,0.0,0.2507
-held-out,zoom6,person4_2,person4,1243,1.0,0.842,1.0,0.0,0.0,0.1699
-held-out,zoom6,person5_1,person5,877,1.0,0.8357,1.0,0.0,0.0,0.1667
-held-out,zoom6,person5_2,person5,1225,1.0,0.8364,1.0,0.0,0.0,0.1667
-held-out,zoom6,person7_1,person7,1249,1.0,0.7975,0.9958,0.0,0.0,0.2075
-held-out,zoom6,person7_2,person7,817,0.9608,0.7442,0.9571,0.0,0.0392,0.2157
-held-out,zoom6,person8_1,person8,1075,1.0,0.87,0.993,0.0,0.0,0.2272
-held-out,zoom6,person8_2,person8,451,1.0,0.8496,1.0,0.0,0.0,0.1667
-held-out,zoom6,wakeboard1,wakeboard1,421,1.0,0.7845,0.9786,0.0,0.0,0.1881
-held-out,zoom6,wakeboard10,wakeboard10,469,0.7436,0.5292,0.7436,0.0,0.2564,0.6154
-held-out,zoom6,wakeboard3,wakeboard3,823,0.9951,0.6587,0.9866,0.0,0.0,0.1959
-held-out,zoom6,wakeboard8,wakeboard8,1543,0.9663,0.7326,0.9721,0.0149,0.0019,0.2205
-held-out,zoom6,wakeboard9,wakeboard9,355,0.9859,0.7407,1.0,0.0028,0.0,0.1751
+held-out,full1,wakeboard1,wakeboard1,421,1.0,0.8147,1.0,0.0,0.0,1.0
+held-out,full1,wakeboard10,wakeboard10,469,0.8056,0.5586,0.8056,0.0,0.1944,1.0
+held-out,full1,wakeboard3,wakeboard3,823,0.9951,0.6857,1.0,0.0,0.0,1.0
+held-out,full1,wakeboard8,wakeboard8,1543,0.8301,0.585,0.8301,0.0091,0.1563,1.0
+held-out,full1,wakeboard9,wakeboard9,355,0.9972,0.7047,1.0,0.0,0.0,1.0
+held-out,full1@n,group1_1,group1,1333,0.988,0.7493,0.985,0.0,0.0,1.0
+held-out,full1@n,group1_2,group1,1183,0.8223,0.6188,0.8096,0.1548,0.0,1.0
+held-out,full1@n,group1_3,group1,1411,0.9348,0.5247,0.9064,0.0,0.0,1.0
+held-out,full1@n,group1_4,group1,949,0.5833,0.3412,0.5633,0.3555,0.0011,1.0
+held-out,full1@n,group2_1,group2,907,0.1144,0.0942,0.1144,0.8057,0.0024,1.0
+held-out,full1@n,group2_2,group2,865,1.0,0.6915,0.9988,0.0,0.0,1.0
+held-out,full1@n,group2_3,group2,913,0.8718,0.5772,0.9277,0.0584,0.0,1.0
+held-out,full1@n,person1,person1,799,1.0,0.8303,1.0,0.0,0.0,1.0
+held-out,full1@n,person14_1,person14,847,0.8738,0.663,0.8812,0.1176,0.0012,1.0
+held-out,full1@n,person14_2,person14,967,0.9959,0.7446,1.0,0.0,0.0,1.0
+held-out,full1@n,person14_3,person14,1111,0.9973,0.7232,1.0,0.0,0.0,1.0
+held-out,full1@n,person16,person16,1147,0.9238,0.7443,0.919,0.0,0.0752,1.0
+held-out,full1@n,person17_1,person17,1501,0.9785,0.7346,0.9695,0.0,0.0187,1.0
+held-out,full1@n,person17_2,person17,847,0.4539,0.353,0.4539,0.0,0.5461,1.0
+held-out,full1@n,person18,person18,1393,1.0,0.7447,0.8714,0.0,0.0,1.0
+held-out,full1@n,person20,person20,1783,1.0,0.8111,0.9108,0.0,0.0,1.0
+held-out,full1@n,person21,person21,487,0.0144,0.0114,0.0144,0.0,0.9856,1.0
+held-out,full1@n,person22,person22,199,1.0,0.6823,1.0,0.0,0.0,1.0
+held-out,full1@n,person4_1,person4,1501,0.9967,0.7598,0.994,0.0,0.0,1.0
+held-out,full1@n,person4_2,person4,1243,1.0,0.8515,1.0,0.0,0.0,1.0
+held-out,full1@n,person5_1,person5,877,1.0,0.8721,1.0,0.0,0.0,1.0
+held-out,full1@n,person5_2,person5,1225,1.0,0.8441,1.0,0.0,0.0,1.0
+held-out,full1@n,person7_1,person7,1249,0.9992,0.7869,0.9007,0.0,0.0008,1.0
+held-out,full1@n,person7_2,person7,817,0.962,0.7777,0.9191,0.0,0.038,1.0
+held-out,full1@n,person8_1,person8,1075,0.999,0.8991,0.999,0.0,0.001,1.0
+held-out,full1@n,person8_2,person8,451,1.0,0.904,1.0,0.0,0.0,1.0
+held-out,full1@n,wakeboard1,wakeboard1,421,1.0,0.7831,0.9929,0.0,0.0,1.0
+held-out,full1@n,wakeboard10,wakeboard10,469,0.0662,0.0358,0.0662,0.0,0.9338,1.0
+held-out,full1@n,wakeboard3,wakeboard3,823,1.0,0.6912,1.0,0.0,0.0,1.0
+held-out,full1@n,wakeboard8,wakeboard8,1543,0.4604,0.311,0.4604,0.0,0.5376,1.0
+held-out,full1@n,wakeboard9,wakeboard9,355,0.9322,0.6365,1.0,0.0,0.0,1.0
+held-out,full3,group1_1,group1,1333,0.6817,0.5166,0.6817,0.265,0.0,0.7275
+held-out,full3,group1_2,group1,1183,0.9856,0.7663,0.9746,0.0,0.0,0.6041
+held-out,full3,group1_3,group1,1411,0.9567,0.5521,0.9745,0.0,0.0,0.8355
+held-out,full3,group1_4,group1,949,1.0,0.6104,0.9979,0.0,0.0,0.8186
+held-out,full3,group2_1,group2,907,0.1144,0.0876,0.1144,0.8188,0.0024,0.4834
+held-out,full3,group2_2,group2,865,0.3259,0.2523,0.327,0.6411,0.0,0.4248
+held-out,full3,group2_3,group2,913,0.9074,0.6265,0.9289,0.0609,0.0102,0.6118
+held-out,full3,person1,person1,799,1.0,0.8312,1.0,0.0,0.0,0.3333
+held-out,full3,person14_1,person14,847,0.9814,0.7491,0.9864,0.0012,0.0124,0.3747
+held-out,full3,person14_2,person14,967,1.0,0.7641,1.0,0.0,0.0,0.382
+held-out,full3,person14_3,person14,1111,0.9991,0.7651,1.0,0.0,0.0,0.3901
+held-out,full3,person16,person16,1147,0.9701,0.7881,0.972,0.0,0.028,0.5105
+held-out,full3,person17_1,person17,1501,0.9868,0.7265,0.9868,0.0,0.0104,0.3647
+held-out,full3,person17_2,person17,847,1.0,0.7918,1.0,0.0,0.0,0.3333
+held-out,full3,person18,person18,1393,1.0,0.7453,0.8534,0.0,0.0,0.3398
+held-out,full3,person20,person20,1783,1.0,0.8122,0.9074,0.0,0.0,0.413
+held-out,full3,person21,person21,487,0.0185,0.0149,0.0185,0.0,0.9815,0.9959
+held-out,full3,person22,person22,199,1.0,0.7419,1.0,0.0,0.0,0.3838
+held-out,full3,person4_1,person4,1501,0.996,0.766,0.9933,0.0,0.0,0.3807
+held-out,full3,person4_2,person4,1243,1.0,0.8486,1.0,0.0,0.0,0.3333
+held-out,full3,person5_1,person5,877,1.0,0.8646,1.0,0.0,0.0,0.3333
+held-out,full3,person5_2,person5,1225,1.0,0.8595,1.0,0.0,0.0,0.3342
+held-out,full3,person7_1,person7,1249,1.0,0.7832,0.9066,0.0,0.0,0.4495
+held-out,full3,person7_2,person7,817,0.9902,0.686,0.7978,0.0,0.0098,0.4841
+held-out,full3,person8_1,person8,1075,0.997,0.8898,0.9829,0.0,0.001,0.392
+held-out,full3,person8_2,person8,451,1.0,0.897,1.0,0.0,0.0,0.3333
+held-out,full3,wakeboard1,wakeboard1,421,1.0,0.8223,1.0,0.0,0.0,0.3429
+held-out,full3,wakeboard10,wakeboard10,469,0.485,0.3246,0.485,0.0,0.515,0.7457
+held-out,full3,wakeboard3,wakeboard3,823,0.9964,0.6928,1.0,0.0,0.0,0.3528
+held-out,full3,wakeboard8,wakeboard8,1543,0.3113,0.2216,0.3145,0.0,0.6855,0.8353
+held-out,full3,wakeboard9,wakeboard9,355,0.9944,0.7015,1.0,0.0,0.0,0.3842
+held-out,zoom1,group1_1,group1,1333,0.9977,0.762,0.997,0.0,0.0,1.0
+held-out,zoom1,group1_2,group1,1183,0.9865,0.7789,0.9822,0.0,0.0,1.0
+held-out,zoom1,group1_3,group1,1411,0.966,0.5635,0.9688,0.0,0.0,1.0
+held-out,zoom1,group1_4,group1,949,0.9979,0.5989,0.9926,0.0,0.0,1.0
+held-out,zoom1,group2_1,group2,907,0.9714,0.7291,0.9714,0.0262,0.0024,1.0
+held-out,zoom1,group2_2,group2,865,0.9965,0.6783,0.9988,0.0,0.0,1.0
+held-out,zoom1,group2_3,group2,913,0.9784,0.7076,0.9911,0.0127,0.0089,1.0
+held-out,zoom1,person1,person1,799,1.0,0.8309,1.0,0.0,0.0,1.0
+held-out,zoom1,person14_1,person14,847,0.9889,0.771,0.9889,0.0,0.0111,1.0
+held-out,zoom1,person14_2,person14,967,1.0,0.7393,1.0,0.0,0.0,1.0
+held-out,zoom1,person14_3,person14,1111,1.0,0.7746,1.0,0.0,0.0,1.0
+held-out,zoom1,person16,person16,1147,0.9537,0.7751,0.9576,0.0,0.0376,1.0
+held-out,zoom1,person17_1,person17,1501,0.9917,0.7406,0.9917,0.0,0.0055,1.0
+held-out,zoom1,person17_2,person17,847,1.0,0.8016,1.0,0.0,0.0,1.0
+held-out,zoom1,person18,person18,1393,1.0,0.7543,0.8721,0.0,0.0,1.0
+held-out,zoom1,person20,person20,1783,1.0,0.8174,0.9119,0.0,0.0,1.0
+held-out,zoom1,person21,person21,487,0.3292,0.2345,0.3313,0.356,0.2099,1.0
+held-out,zoom1,person22,person22,199,1.0,0.8093,1.0,0.0,0.0,1.0
+held-out,zoom1,person4_1,person4,1501,0.9967,0.7727,0.9947,0.0,0.0,1.0
+held-out,zoom1,person4_2,person4,1243,1.0,0.8551,1.0,0.0,0.0,1.0
+held-out,zoom1,person5_1,person5,877,1.0,0.8598,1.0,0.0,0.0,1.0
+held-out,zoom1,person5_2,person5,1225,1.0,0.8559,1.0,0.0,0.0,1.0
+held-out,zoom1,person7_1,person7,1249,1.0,0.8521,0.9677,0.0,0.0,1.0
+held-out,zoom1,person7_2,person7,817,0.9975,0.878,0.9988,0.0,0.0,1.0
+held-out,zoom1,person8_1,person8,1075,0.999,0.9096,0.999,0.0,0.001,1.0
+held-out,zoom1,person8_2,person8,451,1.0,0.9208,1.0,0.0,0.0,1.0
+held-out,zoom1,wakeboard1,wakeboard1,421,1.0,0.811,1.0,0.0,0.0,1.0
+held-out,zoom1,wakeboard10,wakeboard10,469,1.0,0.6724,1.0,0.0,0.0,1.0
+held-out,zoom1,wakeboard3,wakeboard3,823,1.0,0.6805,1.0,0.0,0.0,1.0
+held-out,zoom1,wakeboard8,wakeboard8,1543,0.989,0.7761,0.989,0.0019,0.0071,1.0
+held-out,zoom1,wakeboard9,wakeboard9,355,0.9972,0.7538,1.0,0.0,0.0,1.0
+held-out,zoom1@n,group1_1,group1,1333,0.6839,0.5341,0.6832,0.2658,0.0,1.0
+held-out,zoom1@n,group1_2,group1,1183,0.9898,0.7799,0.9856,0.0,0.0,1.0
+held-out,zoom1@n,group1_3,group1,1411,0.9674,0.5647,0.9688,0.0,0.0,1.0
+held-out,zoom1@n,group1_4,group1,949,0.5876,0.3615,0.5833,0.3703,0.0011,1.0
+held-out,zoom1@n,group2_1,group2,907,0.9511,0.7067,0.9511,0.0465,0.0024,1.0
+held-out,zoom1@n,group2_2,group2,865,0.9988,0.7123,0.9988,0.0,0.0,1.0
+held-out,zoom1@n,group2_3,group2,913,0.9162,0.5978,0.9391,0.014,0.0609,1.0
+held-out,zoom1@n,person1,person1,799,1.0,0.8239,1.0,0.0,0.0,1.0
+held-out,zoom1@n,person14_1,person14,847,0.9938,0.7858,0.9938,0.0,0.0062,1.0
+held-out,zoom1@n,person14_2,person14,967,1.0,0.7591,1.0,0.0,0.0,1.0
+held-out,zoom1@n,person14_3,person14,1111,1.0,0.7358,1.0,0.0,0.0,1.0
+held-out,zoom1@n,person16,person16,1147,0.9479,0.7789,0.947,0.0,0.0473,1.0
+held-out,zoom1@n,person17_1,person17,1501,0.9896,0.7439,0.9896,0.0,0.0076,1.0
+held-out,zoom1@n,person17_2,person17,847,1.0,0.8134,1.0,0.0,0.0,1.0
+held-out,zoom1@n,person18,person18,1393,1.0,0.7505,0.8714,0.0,0.0,1.0
+held-out,zoom1@n,person20,person20,1783,1.0,0.8178,0.913,0.0,0.0,1.0
+held-out,zoom1@n,person21,person21,487,0.1975,0.1431,0.1975,0.2778,0.4938,1.0
+held-out,zoom1@n,person22,person22,199,1.0,0.7924,1.0,0.0,0.0,1.0
+held-out,zoom1@n,person4_1,person4,1501,0.9967,0.777,0.9953,0.0,0.0,1.0
+held-out,zoom1@n,person4_2,person4,1243,1.0,0.8527,1.0,0.0,0.0,1.0
+held-out,zoom1@n,person5_1,person5,877,1.0,0.8612,1.0,0.0,0.0,1.0
+held-out,zoom1@n,person5_2,person5,1225,1.0,0.8452,1.0,0.0,0.0,1.0
+held-out,zoom1@n,person7_1,person7,1249,1.0,0.816,0.9321,0.0,0.0,1.0
+held-out,zoom1@n,person7_2,person7,817,0.9975,0.8218,0.9755,0.0,0.0,1.0
+held-out,zoom1@n,person8_1,person8,1075,0.998,0.9081,0.998,0.0,0.002,1.0
+held-out,zoom1@n,person8_2,person8,451,1.0,0.917,1.0,0.0,0.0,1.0
+held-out,zoom1@n,wakeboard1,wakeboard1,421,1.0,0.808,1.0,0.0,0.0,1.0
+held-out,zoom1@n,wakeboard10,wakeboard10,469,1.0,0.6732,1.0,0.0,0.0,1.0
+held-out,zoom1@n,wakeboard3,wakeboard3,823,1.0,0.6791,1.0,0.0,0.0,1.0
+held-out,zoom1@n,wakeboard8,wakeboard8,1543,0.9948,0.7653,0.9948,0.0032,0.0006,1.0
+held-out,zoom1@n,wakeboard9,wakeboard9,355,0.9972,0.7658,1.0,0.0,0.0,1.0
+held-out,zoom3,group1_1,group1,1333,0.997,0.7574,0.9917,0.0,0.0,0.6134
+held-out,zoom3,group1_2,group1,1183,0.9898,0.7783,0.9839,0.0,0.0,0.6032
+held-out,zoom3,group1_3,group1,1411,0.9574,0.5608,0.9603,0.0,0.0,0.8454
+held-out,zoom3,group1_4,group1,949,0.9937,0.5993,0.9905,0.0,0.0,0.8776
+held-out,zoom3,group2_1,group2,907,0.969,0.7269,0.969,0.0286,0.0024,0.5806
+held-out,zoom3,group2_2,group2,865,0.9988,0.7325,1.0,0.0,0.0,0.3866
+held-out,zoom3,group2_3,group2,913,0.9721,0.705,0.9873,0.014,0.0127,0.6535
+held-out,zoom3,person1,person1,799,1.0,0.8317,1.0,0.0,0.0,0.3333
+held-out,zoom3,person14_1,person14,847,0.9864,0.7653,0.9864,0.0,0.0136,0.4409
+held-out,zoom3,person14_2,person14,967,1.0,0.7364,1.0,0.0,0.0,0.3665
+held-out,zoom3,person14_3,person14,1111,1.0,0.7715,1.0,0.0,0.0,0.3784
+held-out,zoom3,person16,person16,1147,0.9537,0.7752,0.9585,0.0,0.0328,0.5087
+held-out,zoom3,person17_1,person17,1501,0.9896,0.7369,0.9896,0.0,0.0076,0.3633
+held-out,zoom3,person17_2,person17,847,1.0,0.798,1.0,0.0,0.0,0.3333
+held-out,zoom3,person18,person18,1393,1.0,0.7449,0.8534,0.0,0.0,0.3405
+held-out,zoom3,person20,person20,1783,1.0,0.8123,0.9097,0.0,0.0,0.4198
+held-out,zoom3,person21,person21,487,0.2325,0.1651,0.2325,0.0967,0.6708,0.8786
+held-out,zoom3,person22,person22,199,1.0,0.8045,1.0,0.0,0.0,0.3333
+held-out,zoom3,person4_1,person4,1501,0.9973,0.771,0.9947,0.0,0.0,0.3807
+held-out,zoom3,person4_2,person4,1243,1.0,0.8538,1.0,0.0,0.0,0.3333
+held-out,zoom3,person5_1,person5,877,1.0,0.8536,1.0,0.0,0.0,0.3333
+held-out,zoom3,person5_2,person5,1225,1.0,0.8527,1.0,0.0,0.0,0.3333
+held-out,zoom3,person7_1,person7,1249,1.0,0.7998,0.9423,0.0,0.0,0.4247
+held-out,zoom3,person7_2,person7,817,0.9963,0.6505,0.7365,0.0,0.0012,0.538
+held-out,zoom3,person8_1,person8,1075,0.997,0.8904,0.9829,0.0,0.001,0.392
+held-out,zoom3,person8_2,person8,451,1.0,0.899,1.0,0.0,0.0,0.3333
+held-out,zoom3,wakeboard1,wakeboard1,421,1.0,0.8179,1.0,0.0,0.0,0.3357
+held-out,zoom3,wakeboard10,wakeboard10,469,1.0,0.7214,1.0,0.0,0.0,0.3889
+held-out,zoom3,wakeboard3,wakeboard3,823,1.0,0.686,1.0,0.0,0.0,0.3345
+held-out,zoom3,wakeboard8,wakeboard8,1543,0.9877,0.7724,0.9883,0.0019,0.0078,0.358
+held-out,zoom3,wakeboard9,wakeboard9,355,0.9972,0.761,1.0,0.0,0.0,0.3475
+held-out,zoom3@n,group1_1,group1,1333,0.9985,0.7659,0.9932,0.0,0.0,0.6689
+held-out,zoom3@n,group1_2,group1,1183,0.989,0.7787,0.9797,0.0,0.0,0.6049
+held-out,zoom3@n,group1_3,group1,1411,0.978,0.5695,0.9787,0.0,0.0,0.8567
+held-out,zoom3@n,group1_4,group1,949,0.5865,0.3619,0.5833,0.3555,0.0,0.7711
+held-out,zoom3@n,group2_1,group2,907,0.9476,0.7127,0.9476,0.0501,0.0024,0.4868
+held-out,zoom3@n,group2_2,group2,865,0.9953,0.7134,0.987,0.0,0.0,0.3831
+held-out,zoom3@n,group2_3,group2,913,0.9201,0.638,0.9391,0.0178,0.0609,0.6557
+held-out,zoom3@n,person1,person1,799,1.0,0.8246,1.0,0.0,0.0,0.3358
+held-out,zoom3@n,person14_1,person14,847,0.896,0.7041,0.9022,0.0953,0.0025,0.4078
+held-out,zoom3@n,person14_2,person14,967,1.0,0.7649,1.0,0.0,0.0,0.3923
+held-out,zoom3@n,person14_3,person14,1111,0.9982,0.7364,1.0,0.0,0.0,0.4108
+held-out,zoom3@n,person16,person16,1147,0.9306,0.7612,0.9306,0.0,0.0656,0.4677
+held-out,zoom3@n,person17_1,person17,1501,0.9875,0.742,0.9875,0.0,0.0097,0.3707
+held-out,zoom3@n,person17_2,person17,847,1.0,0.8132,1.0,0.0,0.0,0.3381
+held-out,zoom3@n,person18,person18,1393,1.0,0.7484,0.8685,0.0,0.0,0.3506
+held-out,zoom3@n,person20,person20,1783,1.0,0.8132,0.9102,0.0,0.0,0.4276
+held-out,zoom3@n,person21,person21,487,0.1379,0.0979,0.1379,0.0,0.8621,0.9342
+held-out,zoom3@n,person22,person22,199,1.0,0.7946,1.0,0.0,0.0,0.3333
+held-out,zoom3@n,person4_1,person4,1501,0.996,0.777,0.9953,0.0,0.0,0.3807
+held-out,zoom3@n,person4_2,person4,1243,1.0,0.8516,1.0,0.0,0.0,0.3341
+held-out,zoom3@n,person5_1,person5,877,1.0,0.8586,1.0,0.0,0.0,0.3333
+held-out,zoom3@n,person5_2,person5,1225,1.0,0.8456,1.0,0.0,0.0,0.3342
+held-out,zoom3@n,person7_1,person7,1249,0.9992,0.7238,0.8192,0.0,0.0,0.5168
+held-out,zoom3@n,person7_2,person7,817,0.973,0.6458,0.7451,0.0,0.027,0.5576
+held-out,zoom3@n,person8_1,person8,1075,0.998,0.8879,0.9809,0.0,0.002,0.3939
+held-out,zoom3@n,person8_2,person8,451,1.0,0.8921,1.0,0.0,0.0,0.3333
+held-out,zoom3@n,wakeboard1,wakeboard1,421,1.0,0.8096,1.0,0.0,0.0,0.3429
+held-out,zoom3@n,wakeboard10,wakeboard10,469,0.6795,0.4532,0.6795,0.0,0.3205,0.7115
+held-out,zoom3@n,wakeboard3,wakeboard3,823,1.0,0.6881,1.0,0.0,0.0,0.3491
+held-out,zoom3@n,wakeboard8,wakeboard8,1543,0.6589,0.4983,0.6589,0.0019,0.3372,0.5856
+held-out,zoom3@n,wakeboard9,wakeboard9,355,0.9972,0.7663,1.0,0.0,0.0,0.3644
+held-out,zoom6,group1_1,group1,1333,0.9985,0.7609,0.997,0.0,0.0,0.5015
+held-out,zoom6,group1_2,group1,1183,0.9882,0.7763,0.9805,0.0,0.0,0.4932
+held-out,zoom6,group1_3,group1,1411,0.9589,0.5621,0.9596,0.0,0.0,0.7837
+held-out,zoom6,group1_4,group1,949,0.9979,0.609,0.9926,0.0,0.0,0.8312
+held-out,zoom6,group2_1,group2,907,0.9714,0.7189,0.9714,0.0262,0.0024,0.4018
+held-out,zoom6,group2_2,group2,865,0.9953,0.7251,0.9953,0.0,0.0,0.2269
+held-out,zoom6,group2_3,group2,913,0.9721,0.7027,0.9949,0.0203,0.0051,0.5493
+held-out,zoom6,person1,person1,799,1.0,0.828,1.0,0.0,0.0,0.1667
+held-out,zoom6,person14_1,person14,847,0.9889,0.7666,0.9889,0.0,0.0111,0.26
+held-out,zoom6,person14_2,person14,967,0.999,0.7367,1.0,0.0,0.0,0.2153
+held-out,zoom6,person14_3,person14,1111,1.0,0.752,1.0,0.0,0.0,0.2369
+held-out,zoom6,person16,person16,1147,0.9595,0.7766,0.9634,0.0,0.0299,0.3534
+held-out,zoom6,person17_1,person17,1501,0.9889,0.7331,0.9889,0.0,0.0083,0.2027
+held-out,zoom6,person17_2,person17,847,1.0,0.7955,1.0,0.0,0.0,0.1761
+held-out,zoom6,person18,person18,1393,1.0,0.7366,0.8448,0.0,0.0,0.1717
+held-out,zoom6,person20,person20,1783,1.0,0.8018,0.9147,0.0,0.0,0.2536
+held-out,zoom6,person21,person21,487,0.2654,0.191,0.2654,0.0,0.7346,0.8272
+held-out,zoom6,person22,person22,199,1.0,0.7843,1.0,0.0,0.0,0.1667
+held-out,zoom6,person4_1,person4,1501,0.9993,0.7654,0.9927,0.0,0.0,0.226
+held-out,zoom6,person4_2,person4,1243,1.0,0.8436,1.0,0.0,0.0,0.1667
+held-out,zoom6,person5_1,person5,877,1.0,0.8358,1.0,0.0,0.0,0.1667
+held-out,zoom6,person5_2,person5,1225,1.0,0.84,1.0,0.0,0.0,0.1748
+held-out,zoom6,person7_1,person7,1249,1.0,0.7377,0.8837,0.0,0.0,0.3205
+held-out,zoom6,person7_2,person7,817,0.973,0.6047,0.7439,0.0,0.027,0.4289
+held-out,zoom6,person8_1,person8,1075,0.997,0.8619,0.9819,0.0,0.001,0.2384
+held-out,zoom6,person8_2,person8,451,1.0,0.851,1.0,0.0,0.0,0.1667
+held-out,zoom6,wakeboard1,wakeboard1,421,1.0,0.8063,1.0,0.0,0.0,0.1667
+held-out,zoom6,wakeboard10,wakeboard10,469,0.6645,0.4844,0.6645,0.0,0.3355,0.5385
+held-out,zoom6,wakeboard3,wakeboard3,823,1.0,0.6834,1.0,0.0,0.0,0.1667
+held-out,zoom6,wakeboard8,wakeboard8,1543,0.9896,0.7546,0.9883,0.0026,0.0052,0.2108
+held-out,zoom6,wakeboard9,wakeboard9,355,0.9972,0.7584,1.0,0.0,0.0,0.1836
