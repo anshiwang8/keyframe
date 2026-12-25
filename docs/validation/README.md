@@ -217,7 +217,7 @@ Exits between detections, partial misses and sustained occlusions can still fail
 Use the [setup and export steps](../../README.md#installation) with the NPU environment
 active, including the YOLO11n export for the fourth configuration. Run the following
 from the repository root in PowerShell 7.3 or newer. The JSON specs and pipeline are
-the ones tested at [6e0c2fc](https://github.com/anshiwang8/keyframe/tree/6e0c2fc).
+the ones tested at [88fa28f](https://github.com/anshiwang8/keyframe/tree/88fa28f).
 Make a fresh output directory for each experiment. The per-run logger appends JSON
 lines. Use the same local weights, DAVIS files and YOLO11x references for each pass.
 
@@ -247,7 +247,7 @@ the same data, extract just the necessary source files into a separate directory
 ```powershell
 $root = (Get-Location).Path
 New-Item -ItemType Directory -Force runs/checks/before | Out-Null
-git archive --format=tar --output=runs/checks/before.tar 185c8e5 keyframe_lab scripts docs/stage2/sequences.csv
+git archive --format=tar --output=runs/checks/before.tar 3a9a8ce keyframe_lab scripts docs/stage2/sequences.csv
 tar -xf runs/checks/before.tar -C runs/checks/before
 Push-Location runs/checks/before
 try {
@@ -257,7 +257,7 @@ try {
 }
 ```
 
-For the AC comparison also extract `2ef2766` into `runs/checks/scale` in the
+For the AC comparison also extract `385cbc4` into `runs/checks/scale` in the
 same way. Run each revision's runner from the repository root so relative weight
 and NPU cache paths remain the same. The third entry in the original Stage 7
 specs is the N=3 configuration without retries.

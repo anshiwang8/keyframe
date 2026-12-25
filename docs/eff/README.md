@@ -169,7 +169,7 @@ NPU) is the next lever.
 
 ## Reproduce
 
-The original sweep commands below refer to the [Stage 7 revision](https://github.com/anshiwang8/keyframe/tree/185c8e5).
+The original sweep commands below refer to the [Stage 7 revision](https://github.com/anshiwang8/keyframe/tree/3a9a8ce).
 For a complete replay of the current comparison use the [validation commands](../validation/README.md#reproduce-the-checks).
 
 ```bash

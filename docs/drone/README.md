@@ -262,7 +262,7 @@ picture it is 2.6 points (0.0 to 6.6) ahead of the zoomed YOLO11n on every pictu
 less CPU time and 29% less processing time. The range touches zero, so the lead itself is not
 certain. It is 0.4 points (0.0 to 1.2) behind YOLO11m on every picture, for 52% less processing
 time. The
-[first version](https://github.com/anshiwang8/keyframe/blob/123bb04/docs/drone/README.md) of
+[first version](https://github.com/anshiwang8/keyframe/blob/4e52443/docs/drone/README.md) of
 the follower reached 95.2% and took 15.6 ms.
 
 Zooming helps because a distant person is only a few pixels tall in the detector's 288×512
