@@ -79,6 +79,20 @@ Ranges resample whole clips. "Better" and "worse" count clips that differ by mor
 than .005. Bold differences exclude zero. With only two crowd videos, no range is given
 for them.
 
+**Power is adjusted for background work.** Other programs kept 1.65 cores busy on average,
+not equally in every run. As in the [compute study](../compute/README.md#power-and-cpu-time),
+all power figures here subtract that at the rate fitted within the turns, 2.87 W per busy
+core. Against YOLO11n the adjustment matters:
+
+| Added chip power against YOLO11n | Adjusted | As measured |
+|---|---:|---:|
+| Keyframe 2 | **−0.60 W** (−0.81 to −0.38) | **−0.46 W** (−0.87 to −0.07) |
+| fast | **−0.79 W** (−1.05 to −0.53) | −0.37 W (−0.81 to +0.11) |
+| live | **−0.26 W** (−0.49 to −0.03) | +0.17 W (−0.28 to +0.59) |
+
+Only the saving of Keyframe 2 itself is clear both ways. The savings against YOLO11m are:
+as measured, they are 1.80 W, 1.71 W and 1.17 W, and no range includes zero.
+
 The laptop was in use, so the sessions differ. Keyframe 2 was cheaper in each of them:
 
 | Session | Cores busy with other work | YOLO11n: step, CPU, power | Keyframe 2: step, CPU, power |
@@ -221,6 +235,11 @@ memory can show somebody for up to 11 frames. Fades were not tested.
 - **Same family of labels.** The edge network and the 81 new clips share an annotation
   style, though no videos. Without the network, Keyframe 2 scores .811 on them, which is
   level with YOLO11m (−.005 to +.012).
+- **Newcomers.** With the zoom, only every second call has to cover the whole frame. Somebody
+  who enters outside the zoomed part can go unseen for up to 5 frames, 7 in *fast* and 6 in
+  *live*. Without the zoom it would be 2, 3 and 3. These are the worst cases of the call
+  rhythm with a detector that never misses, checked by
+  [a test](../../tests/test_keyframe2.py). Real newcomers were not counted.
 - **People who leave** can be shown for up to two more calls. On test frames without a
   labelled person, Keyframe 2 marks 0.20% of the picture and YOLO11m 0.07%.
 - **Fast motion.** Live is .019 behind Keyframe 2 on the DAVIS clips, because its

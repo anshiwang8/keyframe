@@ -13,12 +13,20 @@ mask with optical flow and corrects its edges in between.
 | **Keyframe 2 live** | 0.814 | 13.2 ms | 8.6 ms | 2.8 W | **12.2 ms** |
 
 No setting was tuned on the 81 clips. One AMD Ryzen AI laptop, plugged in and in use,
-with NPU inference, 30 fps video and the same optimizations for every row. Added power
-is what the processor chip draws beyond idle; the rest of the laptop is not included.
-*Live* runs the detector in the background; that it needs less CPU time than YOLO11n is
-not certain. The other two deliver 1.2% and 0.9% of their masks after the next frame has
-already arrived, YOLO11n none. In crowds of small people Keyframe 2 is only level with
-YOLO11n.
+with NPU inference, 30 fps video and the same optimizations for every row.
+
+- **Read it as the accuracy of YOLO11m for a third of the detector calls, not as better.**
+  Keyframe 2 also remembers people and zooms in. With the same memory and zoom, YOLO11m on
+  every frame ties with it at 0.820. In crowds of small people Keyframe 2 is only level with
+  YOLO11n.
+- **Power is adjusted for other programs** that ran at the same time, and is what the
+  processor chip draws beyond idle, not the whole laptop. Without the adjustment, Keyframe 2
+  still clearly draws less than YOLO11n, but *fast* and *live* do not. All three draw less
+  than YOLO11m either way.
+- **Live** runs the detector in the background. That it needs less CPU time than YOLO11n is
+  not certain. The other two deliver 1.2% and 0.9% of their masks after the next frame has
+  already arrived, YOLO11n none.
+
 [Method, uncertainty and limits](docs/unseen/README.md) · [Run it](#usage)
 
 [Results](#results) · [Drones](docs/drone/README.md) · [Videos](docs/video/README.md) · [Method](#method) · [Setup](#installation) · [Reproduce](#reproducing-the-results)
@@ -43,13 +51,15 @@ and two crowd videos.
 |---|---:|---:|---:|---:|
 | YOLO11n every frame | 0.769 | 0.738 | 0.850 | 1.00 |
 | YOLO11m every frame | 0.807 | 0.802 | 0.853 | 1.00 |
+| YOLO11m every frame, with memory and zoom | 0.820 | 0.829 | 0.867 | 1.00 |
 | Keyframe balanced | 0.798 | 0.801 | 0.811 | 0.34 |
 | **Keyframe 2** | 0.818 | 0.814 | 0.848 | 0.33 |
 
 The earlier *balanced* setting turned out to be slightly behind YOLO11m on the new clips
-instead of level with it, and weak in crowds. Keyframe 2 is more accurate on all three
-and uses less CPU time. Timing the detector calls better, on the other hand, gains almost
-nothing over a fixed rhythm. [Results, ablations and limits](docs/unseen/README.md)
+instead of level with it, and weak in crowds. Keyframe 2 is more accurate than *balanced* on
+all three and uses less CPU time. YOLO11m with the same memory and zoom ties with Keyframe 2
+on the new clips and stays ahead on DAVIS and in crowds, for three times the detector calls.
+Timing the calls better gains almost nothing over a fixed rhythm. [Results, ablations and limits](docs/unseen/README.md)
 
 ### Following a person with a drone
 
@@ -81,10 +91,23 @@ The pictures are rendered. Finding the person and steering happen in real time o
 [Whole flight](docs/video/drone-sim.mp4) ·
 [Three trackers steer their own cameras](docs/video/drone-loop.mp4)
 
+### Studies of the earlier pipeline
+
+These used the [pipeline before Keyframe 2](#the-earlier-pipeline) and have not been repeated
+since. In short:
+
+- **Battery.** It used 31.5% less energy above rest than YOLO11m on every frame, and 15.2%
+  less than YOLO11n on average, though YOLO11n used less in one of three rounds.
+- **Late masks.** A cheaper edge filter cut them from 5.44% to 0.06%. Keyframe 2 filters at
+  an even lower resolution.
+- **Forecasting.** Predicting when a person will speed up did not help choose detector calls.
+
+<details>
+<summary><b>Tables: late masks, forecasting, accuracy and battery</b></summary>
+
 ### How often does the mask arrive late?
 
-This and the following studies used the [earlier pipeline](#the-earlier-pipeline).
-This one also had a faster power mode and the previous model exports, so compare
+This study also had a faster power mode and the previous model exports, so compare
 its times only with each other.
 
 Each method processed 2,410 frames twice on AC, in opposite orders. A miss
@@ -173,6 +196,8 @@ the NPU. YOLO11m uses 288×512 inputs and YOLO11n uses 384×640.
 The [raw trace](docs/validation/energy.json) and [measurement notes](docs/validation/README.md#battery-and-latency)
 include all 12 runs, clip windows, sensor limitations and the all-clip IoUs.
 The 28 development clips make the all-clip average optimistic for Keyframe.
+
+</details>
 
 ## Method
 
@@ -268,9 +293,13 @@ anybody who was gone.
   from fitting the refiner. They informed design choices, including the retry.
   Keyframe 2 was also tested on [83 new videos](docs/unseen/README.md), but only
   two of them show crowds.
-- **Lost subjects.** Flow cannot discover a new person between detector calls.
-  Somebody who leaves or is hidden can be shown for up to two more calls. Only
-  sudden cuts were tested, not fades.
+- **Newcomers.** Flow cannot discover a new person between detector calls, and every second
+  call may look only at the part of the frame with people. Somebody who enters outside that
+  part can go unseen for 5 frames, 7 in *fast* and 6 in *live*: about 0.2 seconds at 30 fps.
+- **Battery life.** Only the earlier pipeline was measured on battery. Keyframe 2's power is
+  that of the processor chip, plugged in.
+- **Lost subjects.** Somebody who leaves or is hidden can be shown for up to two more
+  calls. Only sudden cuts were tested, not fades.
 - **Latency.** Every frame is processed, including late ones. A 30 fps input
   can build a queue. There is no webcam capture or frame dropping in this
   benchmark. [The webcam demo](scripts/live.py) uses the earlier Stage 3 CPU pipeline.

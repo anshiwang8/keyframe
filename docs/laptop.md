@@ -1,6 +1,7 @@
 # Running on the laptop: CPU, iGPU and NPU
 
-For the current benchmark use the [validation protocol](validation/README.md).
+For the current default, Keyframe 2, use the [new-footage protocol](unseen/README.md#reproduce).
+The [validation protocol](validation/README.md) covers the pipeline before it.
 The earlier CPU, iGPU and NPU comparison is in [Stage 6](npu/README.md).
 
 ## Timing and energy benchmarks
@@ -66,13 +67,15 @@ Windows ML. `keyframe_lab/winml_eps.py` does that (once, ~30 s) and registers it
 Runtime; `ort_seg.make_session(..., "npu")` falls back to it when the Ryzen AI conda env's
 provider isn't there. Python 3.10 to 3.12:
 
-First export the NPU-safe INT8 model. Export needs Ultralytics, PyTorch and ONNX Runtime's
+First export the NPU-safe INT8 models. If you followed the
+[installation](../README.md#installation), the Keyframe 2 one exists already. Export needs Ultralytics, PyTorch and ONNX Runtime's
 quantizer, so run it in the main venv from [`reproduce.md`](reproduce.md), not the NPU venv:
 
 ```powershell
 .venv\Scripts\activate; pip install -e ".[accel]"
 python scripts\export_onnx.py --models m --imgsz 384 640 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl
-python scripts\export_onnx.py --models m --imgsz 288 512 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl  # live config
+python scripts\export_onnx.py --models m --imgsz 288 512 --quantize --npu --calib data\DAVIS\JPEGImages\480p\dance-twirl  # earlier live config
+python scripts\export_onnx.py --models m --imgsz 288 512 --quantize --npu-lean --calib data\DAVIS\JPEGImages\480p\dance-twirl  # Keyframe 2
 deactivate
 ```
 
@@ -85,7 +88,7 @@ pip install onnxruntime-windowsml "wasdk-Microsoft.Windows.AI.MachineLearning[al
   "wasdk-Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap[all]==1.8.260508005" `
   numpy opencv-python onnx pandas psutil pillow
 pip install --no-deps -e .
-python -c "import keyframe_lab.ort_seg as o; print(o.make_session('weights/yolo11m-seg_288x512_int8_npu.onnx', 'npu').get_providers())"
+python -c "import keyframe_lab.ort_seg as o; print(o.make_session('weights/yolo11m-seg_288x512_int8_npu_lean.onnx', 'npu').get_providers())"
 ```
 
 The last line should list `VitisAIExecutionProvider` first; the first call compiles the model

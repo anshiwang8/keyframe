@@ -1,9 +1,12 @@
 # How evaluation works
 
-The [current NPU comparison](validation/README.md) runs the detector and refiner
+> The [current default](unseen/README.md), Keyframe 2, is also tested on YouTube-VOS and MOTS20.
+> Its page describes that protocol. This page covers DAVIS and the earlier experiments.
+
+The [validation of the earlier pipeline](validation/README.md) runs the detector and refiner
 on demand, logs the actual detector calls and reports the eight DAVIS validation
 clips separately from the 28 clips used for refiner development. The dataset
-selection below is shared across stages. The current pipeline uses 288×512
+selection below is shared across stages. That comparison uses 288×512
 YOLO11m and 384×640 YOLO11n inputs, timed replay and a battery trace.
 
 ## Earlier CPU experiments

@@ -1,5 +1,7 @@
 """Keyframe2: what it shares with the older pipeline, and each thing it adds."""
 
+import json
+from pathlib import Path
 from threading import Event, get_ident
 
 import cv2
@@ -13,6 +15,7 @@ from keyframe_lab.keyframe2 import Keyframe2, State, is_cut, moved, thumbnail
 from keyframe_lab.models import SegResult
 from keyframe_lab.zoom import crop_for
 
+ROOT = Path(__file__).resolve().parents[1]
 H, W = 180, 320
 
 
@@ -337,6 +340,29 @@ def test_zoom_alternates_with_the_whole_frame_and_falls_back():
     det = Detector(frames, gone)
     play(Keyframe2(det, every=2, zoom=True, scan=2, looks=0), frames[:4])
     assert det.calls == [0, 2, 2] and [r is None for r in det.regions] == [True, False, True]
+
+
+def test_how_long_a_newcomer_outside_the_zoomed_part_goes_unseen():
+    """The worst case over all moments of entry, with the released settings and a detector that
+    never misses: the numbers in the limits of README.md and docs/unseen/README.md."""
+    n = 40
+    frames, masks = scene(n, [(50, 90, 14, 0), (285, 90, 14, 0)])
+    alone, _ = scene(n, [(50, 90, 14, 0)])
+    specs = json.loads((ROOT / "docs/unseen/specs.json").read_text(encoding="utf-8"))
+
+    def worst(settings):
+        waits = []
+        for enters in range(10, 10 + 4 * settings["every"]):
+            shown = alone[:enters] + frames[enters:]
+            who = [m if t >= enters else m[:1] for t, m in enumerate(masks)]
+            out = play(Keyframe2(Detector(shown, union(who)), **settings), shown)
+            seen = [overlap(m & masks[0][1], masks[0][1]) > 0.5 for m, _ in out]
+            assert not any(seen[:enters])
+            waits.append(seen.index(True) - enters)
+        return max(waits)
+
+    assert [worst(s["settings"]) for s in specs] == [5, 7, 6]
+    assert [worst(s["settings"] | {"zoom": False}) for s in specs] == [2, 3, 3]
 
 
 def test_crops_have_the_network_shape_or_are_not_used():

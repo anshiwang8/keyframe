@@ -210,6 +210,25 @@ def test_costs():
             says(cell, *(one["configs"][k][x] for x in ("step_ms", "cpu_ms", "added_w")))
 
 
+def test_power_with_and_without_the_adjustment():
+    s = summary(ENERGY)
+    keys = {"Keyframe 2": "kf2", "fast": "kf2_fast", "live": "kf2_live"}
+    t = table("Added chip power against YOLO11n")
+    assert list(t) == list(keys)
+    for name, cells in t.items():
+        for cell, x in zip(cells, ("added_w", "raw_w"), strict=True):
+            says(cell, *s[x][f"{keys[name]} - n_lean"][:3])
+    raw = {k: s["raw_w"][f"{v} - n_lean"] for k, v in keys.items()}
+    assert [k for k, v in raw.items() if v[2] < 0] == ["Keyframe 2"]  # as both pages say
+    assert all(s["raw_w"][f"{v} - m_lean"][2] < 0 for v in keys.values())
+    saved = quoted(r"as measured, they are (\S+) W, (\S+) W and (\S+) W")
+    for text, v in zip(saved, keys.values(), strict=True):
+        says(text, -s["raw_w"][f"{v} - m_lean"][0])
+    busy, slope = quoted(r"kept (\S+) cores busy .*? the turns, (\S+) W per busy core")
+    says(busy, s["background"])
+    says(slope, s["slope"])
+
+
 def test_the_final_code_was_timed_and_scored_with_the_same_masks():
     scored = {r["clip"]: r["methods"] for r in rows("val")}
     seen = 0
@@ -282,9 +301,9 @@ def test_the_tables_of_the_main_readme(test, crowds):
     says(sync, cost["kf2"]["late"])
     says(fast, cost["kf2_fast"]["late"])
     t = table("Mask IoU | 81 new clips", text)
-    assert len(t) == 4
+    assert len(t) == 5
     for name, cells in t.items():
-        k = NAMES[name][0]
+        k = name if name.endswith("with memory and zoom") else NAMES[name][0]
         for cell, part in zip(cells, (test, rows("val"), crowds)):
             says(cell, mean_iou(part, k))
         says(cells[3], calls(test, k))

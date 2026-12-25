@@ -81,7 +81,8 @@ new Keyframe with an old YOLO11n would have overstated the gain.
 The cheaper propagation was chosen on the 28 training clips. Offline, a tighter
 crop cost .0006 IoU there, quarter-resolution snapping .0009, and
 half-resolution flow for large people .0037. The refiner stays: without it,
-validation IoU fell by .007 at N=3. This study did not change the default.
+validation IoU fell by .007 at N=3. This study did not change the default;
+[Keyframe 2](../unseen/README.md) did later.
 
 Later findings: on [new footage](../unseen/README.md) this refiner makes masks slightly
 worse, and balanced is .009 behind YOLO11m. All settings here have since become a little
@@ -117,6 +118,7 @@ Power comes from the package energy counter that Windows exposes
 and the rest of the chip, and works while charging. To check that it sees the NPU,
 we alternated NPU calls with a CPU load of equal core power: the rest of the chip
 drew about 3.5 W more during the NPU calls, in 24 of 24 pairs.
+The data of that check is not archived here.
 
 - **The laptop was not quiet.** A browser tab kept about one core busy and other
   work came and went (1.5 cores on average). A first attempt with one process per
